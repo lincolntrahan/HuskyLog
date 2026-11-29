@@ -11,7 +11,7 @@ import { restorePlan, savedPlan, type ExportPlanData } from '../export/plan';
 import { useExpressions } from './expressions';
 import { useTimeline } from './timeline';
 import { useApp, type AppTab } from '../store';
-import { useOverlays } from '../overlay/model';
+import { useOverlays, quietChange } from '../overlay/model';
 import { syncWindowCounter, whenDockReady } from '../tabs/ReviewTab';
 
 /**
@@ -155,6 +155,15 @@ function settle(): void {
   check();
 }
 
+/** Applies a change; if the session had no unsaved changes, it still has none afterwards. */
+function runQuietly(fn: () => void): void {
+  const s = useSession.getState();
+  const clean = s.savedKey !== null && contentKey(captureWorkspace()) === s.savedKey;
+  fn();
+  // The window's parameters (where overlays are saved) update on the next render.
+  if (clean) window.setTimeout(() => useSession.setState({ savedKey: contentKey(captureWorkspace()), dirty: false }), 0);
+}
+
 function updateDirty(): void {
   const s = useSession.getState();
   if (s.savedKey === null) return;
@@ -169,6 +178,7 @@ function updateTitle(): void {
 
 /** Starts the session: restores a workspace handed over by main, wires dirty tracking. */
 export async function startSession(): Promise<void> {
+  quietChange.run = runQuietly;
   useSession.subscribe(updateTitle);
   updateTitle();
   window.setInterval(updateDirty, 700);

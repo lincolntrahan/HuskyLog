@@ -1,4 +1,5 @@
 // Export tab: a preview of the exported frame with views you drag and resize,
+// widgets that ride on the video picture,
 // fit / fill, and the track below (trim the export, speed zones).
 // Usage: npm run build && node scripts/e2e-export-tab.mjs
 import { _electron as electron } from 'playwright-core';
@@ -16,7 +17,7 @@ const outDir = join(tmpdir(), 'huskylog-export-tab'); rmSync(outDir, { recursive
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
-const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
+const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
 
 try {
   const main = await app.firstWindow();
@@ -169,6 +170,69 @@ try {
     }, [n, [170, 176, 184, 190]]);
     check('slow motion is in sync: the flash lands on output frame 180 (±4)', br.out[170] < 120 && br.out[176] < 120 && br.out[184] > 200 && br.out[190] > 200, JSON.stringify(Object.fromEntries(Object.entries(br.out).map(([k, v]) => [k, Math.round(v)]))) + ` · ${br.dur?.toFixed(2)} s`);
   }
+  // ---------------------------------------------------------------- widgets ride on the picture
+  await main.click('button[role=tab]:has-text("Review")');
+  await sleep(800);
+  const geo = await main.evaluate((vid) => {
+    const h = window.__hl, v = h.media.getState().videos[vid].video;
+    const stage = document.querySelector('.video-panel .video-stage').getBoundingClientRect();
+    const layer = document.querySelector('.overlay-layer[data-window="video-0"] .overlay-frame').getBoundingClientRect();
+    const a = v.width / v.height, W = stage.width, H = stage.height;
+    const bw = Math.min(W, H * a), bh = bw / a;
+    return { stage: { x: stage.x, y: stage.y, w: W, h: H }, layer: { x: layer.x - stage.x, y: layer.y - stage.y, w: layer.width, h: layer.height }, want: { x: (W - bw) / 2, y: (H - bh) / 2, w: bw, h: bh } };
+  }, ids.vid);
+  const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
+  check('Review: the video\'s widget layer covers exactly the picture (not the black bars)', ['x', 'y', 'w', 'h'].every((k) => near(geo.layer[k], geo.want[k])), JSON.stringify({ layer: geo.layer, picture: geo.want }));
+  // An older widget placed on the whole window is moved onto the picture without moving on screen.
+  const legacy = { x: 0.6, y: 0.1, w: 0.3, h: 0.2 };
+  await main.evaluate((r) => window.__hl.overlays.getState().add('video-0', { id: 'legacy', kind: 'readout', rect: r, style: { color: '#ffffff', bg: '#000000', opacity: 0.5, align: 'left' }, lines: [{ label: 'Alt', source: 'POS.RelHomeAlt', format: '%.1f', unit: 'm' }] }), legacy);
+  await sleep(500);
+  const conv = await main.evaluate(() => window.__hl.overlays.getState().byWindow['video-0'].find((o) => o.id === 'legacy'));
+  const screenBefore = { x: legacy.x * geo.stage.w, y: legacy.y * geo.stage.h, w: legacy.w * geo.stage.w, h: legacy.h * geo.stage.h };
+  const screenAfter = { x: geo.want.x + conv.rect.x * geo.want.w, y: geo.want.y + conv.rect.y * geo.want.h, w: conv.rect.w * geo.want.w, h: conv.rect.h * geo.want.h };
+  check('an older window-placed widget is converted onto the picture, same place on screen', conv.space === 'picture' && ['x', 'y', 'w', 'h'].every((k) => near(screenBefore[k], screenAfter[k], 0.5)), JSON.stringify({ before: screenBefore, after: screenAfter }));
+  await main.evaluate(() => window.__hl.overlays.getState().remove('video-0', 'legacy'));
+
+  // Export: a magenta box on the picture's top-left quarter stays on the picture's top-left quarter
+  // whatever the view does (fit, fill, a wide box, a tall box).
+  await main.evaluate(() => window.__hl.overlays.getState().set('video-0', [{ id: 'mark', kind: 'readout', space: 'picture', rect: { x: 0, y: 0, w: 0.5, h: 0.5 }, style: { color: '#ff00ff', bg: '#ff00ff', opacity: 1, align: 'left' }, lines: [] }]));
+  await main.click('button[role=tab]:has-text("Export")');
+  await sleep(500);
+  const track = await main.evaluate(async () => {
+    const h = window.__hl, W = 640, H = 360, out = [];
+    const cases = [
+      { rect: { x: 0, y: 0, w: 1, h: 1 }, fit: 'fit' },
+      { rect: { x: 0, y: 0.25, w: 1, h: 0.4 }, fit: 'fill' },       // wide box, cropped top and bottom
+      { rect: { x: 0.55, y: 0.05, w: 0.3, h: 0.9 }, fit: 'fit' },   // tall box, bars above and below
+      { rect: { x: 0.1, y: 0.1, w: 0.5, h: 0.6 }, fit: 'fill' },
+    ];
+    const a = h.export.getOptions() ? null : null; void a;
+    const src = h.exporter;
+    const vid = h.media.getState().videos[h.media.getState().order[0]].video, pa = vid.width / vid.height;
+    for (const c of cases) {
+      const views = [{ id: 'video-0', ...c }];
+      const pl = src.viewsToPlacements(views, W, H)[0];
+      const cv = new OffscreenCanvas(W, H), g = cv.getContext('2d', { willReadFrequently: true });
+      await src.renderComposite(g, [pl], h.timeline.getState().t, W, H);
+      const box = src.pictureBox(pa, pl.w, pl.h, c.fit);
+      // Expected magenta: the picture box's top-left quarter, clipped to the view.
+      const ex0 = Math.max(pl.x, pl.x + box.x), ey0 = Math.max(pl.y, pl.y + box.y);
+      const ex1 = Math.min(pl.x + pl.w, pl.x + box.x + box.w / 2), ey1 = Math.min(pl.y + pl.h, pl.y + box.y + box.h / 2);
+      const d = g.getImageData(0, 0, W, H).data;
+      let inside = 0, inN = 0, outside = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, m = d[i] > 200 && d[i + 1] < 60 && d[i + 2] > 200;
+        const inBox = x >= ex0 + 2 && x < ex1 - 2 && y >= ey0 + 2 && y < ey1 - 2;
+        const nearEdge = x >= ex0 - 2 && x < ex1 + 2 && y >= ey0 - 2 && y < ey1 + 2;
+        if (inBox) { inN++; if (m) inside++; } else if (!nearEdge && m) outside++;
+      }
+      out.push({ fit: c.fit, inside: +(inside / Math.max(1, inN)).toFixed(3), outside });
+    }
+    return out;
+  });
+  check('export: widgets move and scale with the picture (fit, fill, wide and tall boxes)', track.every((r) => r.inside > 0.97 && r.outside < 40), JSON.stringify(track));
+  await main.evaluate(() => window.__hl.overlays.getState().set('video-0', []));
+
   const ws = await main.evaluate(() => window.__hl.workspace.captureWorkspace().export);
   check('the export plan is saved with the workspace', ws && ws.views?.length === 2 && ws.zones?.length === 1 && ws.range?.[0] === W0 - 3, JSON.stringify({ views: ws?.views?.map((v) => v.id), zones: ws?.zones, range: ws?.range }));
   await main.click('.export-tab button[aria-label="Back to Review"]');

@@ -1549,3 +1549,36 @@ The plan (views, range, zones, output settings) is saved in the workspace
 - saving with the workspace; "Done" returning to Review.
 
 Phase 7 and the other scripts that export were moved to the tab.
+
+## Appendix R. Widgets ride on the video picture; picture-in-picture widget removed (2026-11-29)
+
+**Problem:** a video window's widgets were placed relative to the whole window,
+black letterbox bars included. Export had to guess where the picture sat,
+using the window shape it last saw. That shape was stale while the Review tab
+was hidden. In a Fill or resized view, widgets drifted off the picture and
+changed size.
+
+**Now:** a video window's overlay layer covers just the picture
+(`OverlayLayer` `picture` prop, the adjusted picture shape). Widgets are
+stored relative to it (`OverlayItem.space = 'picture'`).
+- They move and scale with the picture in Review, at any window shape.
+- In export they are drawn in the view's picture box, so they follow the video
+  through fit, fill, moving and resizing.
+- Older widgets (relative to the window) are converted the first time the
+  window is shown, keeping their place on screen. Until then export draws them
+  the old way.
+- Other windows (map, graph, horizon) fill their window, so nothing changes
+  for them.
+
+**Removed:** the picture-in-picture widget (Appendix P). The Export tab
+arranges windows now. Saved ones are dropped when a workspace opens. Its
+`ExportSource.live()` hooks are gone too.
+
+**Verified:** `scripts/e2e-export-tab.mjs` (now 19 checks) adds:
+- the widget layer matching the picture rectangle in Review;
+- an older widget converted with no on-screen movement;
+- a marker widget staying exactly on the picture's top-left quarter in four
+  export views (fit, fill, wide box, tall box).
+
+`e2e-pip-sync` became `e2e-sync`; its last check confirms the widget types are
+readout, horizon and pilot sticks.

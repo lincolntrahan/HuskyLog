@@ -398,3 +398,7 @@ button.link { background: none; border: none; color: #4ea1ff; padding: 0; text-d
 .export-track-bar .spacer { flex: 1; }
 .export-speed button { padding: 1px 7px; }
 .export-track-canvas { display: block; border-radius: 4px; }
+
+.overlay-frame { position: absolute; pointer-events: none; }
+.overlay-layer.editing .overlay-frame .overlay-box { pointer-events: auto; }
+.overlay-layer.editing .overlay-frame { outline: 1px dashed rgba(255, 255, 255, 0.18); }

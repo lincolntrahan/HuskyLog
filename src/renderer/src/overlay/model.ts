@@ -26,8 +26,12 @@ export interface OverlayStyle {
 }
 export interface OverlayItem {
   id: string;
-  kind: 'readout' | 'adi' | 'sticks' | 'pip';
+  kind: 'readout' | 'adi' | 'sticks';
   rect: NRect;
+  /** 'picture': rect is relative to the video picture (moves and scales with it).
+   *  Absent: relative to the whole window (non-video windows, and older video
+   *  overlays until the window converts them). */
+  space?: 'picture';
   style: OverlayStyle;
   /** Stream the sources come from (default: the primary log). */
   stream?: string;
@@ -48,11 +52,14 @@ export interface OverlayItem {
   values?: boolean;
   /** Sticks: elevator stick forward gives high PWM (ArduPilot's convention is low). */
   flipElevator?: boolean;
-  /** Picture-in-picture: the window (dockview panel id) shown inside this one. */
-  source?: string;
-  /** Picture-in-picture: frame it with a thin border (style.color). */
-  border?: boolean;
 }
+
+/**
+ * Runs a change that only re-expresses what is already saved (e.g. converting
+ * older overlays to the picture): the workspace sets this so a clean session
+ * stays clean.
+ */
+export const quietChange = { run: (fn: () => void) => fn() };
 
 export const DEFAULT_STYLE: OverlayStyle = { color: '#ffffff', bg: '#000000', opacity: 0.45, align: 'left' };
 
@@ -76,16 +83,11 @@ export function newSticks(at?: Partial<NRect>): OverlayItem {
   return { id: newId(), kind: 'sticks', rect: { x: 0.03, y: 0.62, w: 0.34, h: 0.34, ...at }, style: { ...DEFAULT_STYLE, opacity: 0.35 }, stickMode: 2, aux: true, values: false };
 }
 
-export function newPip(at?: Partial<NRect>): OverlayItem {
-  return { id: newId(), kind: 'pip', rect: { x: 0.62, y: 0.6, w: 0.35, h: 0.35, ...at }, style: { ...DEFAULT_STYLE, opacity: 0 }, border: true };
-}
-
 /** Widget types, as the widget menu lists them. */
 export const WIDGET_TYPES: { kind: OverlayItem['kind']; label: string; hint: string }[] = [
   { kind: 'readout', label: 'Readout', hint: 'Numbers from any channel or expression' },
   { kind: 'adi', label: 'Horizon', hint: 'Artificial horizon, optional speed/altitude/heading tapes' },
   { kind: 'sticks', label: 'Pilot sticks', hint: 'Stick positions (AETR) and channel 5–8 sliders' },
-  { kind: 'pip', label: 'Picture-in-picture', hint: 'Another window (video, 3D map, graph, horizon) inside this one: export one frame with several views' },
 ];
 
 /** A new widget (a readout until its type is changed in its menu). */
@@ -98,13 +100,12 @@ export const newWidget = (at?: Partial<NRect>): OverlayItem => newReadout(at);
  */
 export function convertWidget(item: OverlayItem, kind: OverlayItem['kind']): OverlayItem {
   if (item.kind === kind) return item;
-  const fresh = kind === 'readout' ? newReadout() : kind === 'adi' ? newAdi() : kind === 'pip' ? newPip() : newSticks();
+  const fresh = kind === 'readout' ? newReadout() : kind === 'adi' ? newAdi() : newSticks();
   return {
     // Same place, the new type's default size (a readout strip is too small for a horizon).
     ...fresh, ...item, kind, id: item.id,
     rect: { x: Math.max(0, Math.min(item.rect.x, 1 - fresh.rect.w)), y: Math.max(0, Math.min(item.rect.y, 1 - fresh.rect.h)), w: fresh.rect.w, h: fresh.rect.h },
-    style: { ...item.style, opacity: (kind === 'adi' || kind === 'pip') && item.kind === 'readout' ? 0 : item.style.opacity },
-    border: item.border ?? fresh.border,
+    style: { ...item.style, opacity: kind === 'adi' && item.kind === 'readout' ? 0 : item.style.opacity },
     lines: item.lines ?? fresh.lines,
     hud: item.hud ?? fresh.hud, tapes: item.tapes ?? fresh.tapes,
     stickMode: item.stickMode ?? fresh.stickMode, aux: item.aux ?? fresh.aux, values: item.values ?? fresh.values,

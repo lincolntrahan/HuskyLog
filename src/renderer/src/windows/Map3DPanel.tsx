@@ -356,13 +356,6 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
         drawChain = p.catch(() => undefined);
         return p;
       },
-      // Picture-in-picture while the map is shown: its last rendered frame (preserveDrawingBuffer).
-      live: (c, w, h) => {
-        const cv = viewer?.scene.canvas;
-        if (!cv || !cv.isConnected || !cv.width || !cv.height) return false;
-        c.drawImage(cv, 0, 0, w, h);
-        return true;
-      },
     });
     const hl = window.__hl as Record<string, unknown>;
     hl[`snapshot:${id}`] = () => meanBrightness(viewer);

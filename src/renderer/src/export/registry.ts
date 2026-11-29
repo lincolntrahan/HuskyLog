@@ -17,12 +17,6 @@ export interface ExportSource {
   aspect?(): number | undefined;
   /** Video windows: the stream they show (export reads it sequentially). */
   videoStream?(): string | undefined;
-  /**
-   * Draws what the window shows on screen right now into (0, 0, w, h), at once
-   * (no decoding): picture-in-picture widgets use it while the window is shown.
-   * Returns false when it can't (then the widget renders with draw()).
-   */
-  live?(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, w: number, h: number): boolean;
 }
 
 export interface DrawOpts { preview?: boolean }

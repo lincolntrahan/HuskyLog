@@ -20,7 +20,7 @@ const WAVE = truth.events.Wave;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
-const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
+const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
 
 const add = async (main, p) => {
   const f = await main.evaluate((x) => window.huskylog.e2eRegister(x), p);
@@ -96,7 +96,7 @@ try {
     h.syncStore.getState().setMarker(log2, ev, 314);
     const g = h['graph:graph-0'];
     g.setCfg({ ...g.getCfg(), series: [{ id: 'ATT.Roll', color: '#ff5c8a', axis: 'auto', visible: true }, { id: 'ATT.Pitch', stream: log2, color: '#4ea1ff', axis: 'auto', visible: true }] });
-    h.overlays.getState().add('video-0', { id: 'ro2', kind: 'readout', stream: log2, rect: { x: 0.05, y: 0.05, w: 0.3, h: 0.2 }, style: { color: '#ffffff', bg: '#000000', opacity: 0.6, align: 'left' }, lines: [{ label: 'Alt', source: 'POS.RelHomeAlt', format: '%.1f', unit: 'm' }] });
+    h.overlays.getState().add('video-0', { id: 'ro2', kind: 'readout', space: 'picture', stream: log2, rect: { x: 0.05, y: 0.05, w: 0.3, h: 0.2 }, style: { color: '#ffffff', bg: '#000000', opacity: 0.6, align: 'left' }, lines: [{ label: 'Alt', source: 'POS.RelHomeAlt', format: '%.1f', unit: 'm' }] });
   }, log2);
   await sleep(500);
   await main.click(`button[aria-label="Remove ${log2}"]`);
@@ -131,7 +131,7 @@ try {
   }, ids.log);
   await main.evaluate((t) => {
     const h = window.__hl;
-    h.overlays.getState().add('video-0', { id: 'hz', kind: 'adi', rect: { x: 0.3, y: 0.2, w: 0.4, h: 0.6 }, style: { color: '#ffffff', bg: '#000000', opacity: 0 }, hud: false, tapes: false });
+    h.overlays.getState().add('video-0', { id: 'hz', kind: 'adi', space: 'picture', rect: { x: 0.3, y: 0.2, w: 0.4, h: 0.6 }, style: { color: '#ffffff', bg: '#000000', opacity: 0 }, hud: false, tapes: false });
     h.timeline.getState().setT(t);
   }, tRoll.t);
   /** Horizon slope in the overlay canvas: + when the right side is lower. */
@@ -142,17 +142,17 @@ try {
     const edge = (fx) => {
       const x = Math.round(x0 + w * fx);
       const col = g.getImageData(x, Math.round(y0), 1, Math.round(h)).data;
-      for (let y = 1; y < col.length / 4; y++) { const r = col[y * 4], b = col[y * 4 + 2]; if (r > b + 20) return y; } // sky (blue) above, ground (brown) below
+      for (let y = 1; y < col.length / 4; y++) { const r = col[y * 4], gg = col[y * 4 + 1], b = col[y * 4 + 2]; if (r > b + 20 && r < 180 && gg < 150) return y; } // sky (blue) above, ground (brown) below; not the amber symbol or the red ARMED text
       return -1;
     };
-    return edge(0.65) - edge(0.35);
+    return edge(0.85) - edge(0.15); // clear of the aircraft symbol in the middle
   });
   await sleep(600);
   const fwd = await slope();
   await main.evaluate(() => window.__hl.overlays.getState().patch('video-0', 'hz', { facing: 'backward' }));
   await sleep(600);
   const back = await slope();
-  check('horizon: "camera faces backward" mirrors the roll', fwd !== 0 && Math.sign(fwd) === -Math.sign(back) && Math.abs(Math.abs(fwd) - Math.abs(back)) <= 3, `roll ${tRoll.roll.toFixed(1)}°: slope forward ${fwd} px, backward ${back} px`);
+  check('horizon: "camera faces backward" mirrors the roll', fwd !== 0 && Math.sign(fwd) === -Math.sign(back) && Math.abs(Math.abs(fwd) - Math.abs(back)) <= 4, `roll ${tRoll.roll.toFixed(1)}°: slope forward ${fwd} px, backward ${back} px`);
 
   // ---------------------------------------------------------------- crop
   const full = await main.evaluate(() => window.__hl.timeDomain());

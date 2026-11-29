@@ -4,7 +4,6 @@ import { mediaSource, useMedia } from '../data/media';
 import { masterToLocal } from '../data/sync';
 import { useTimeline } from '../data/timeline';
 import { drawOverlays } from '../overlay/draw';
-import { renderPipImages } from '../overlay/pip';
 import { useOverlays } from '../overlay/model';
 import { H264Sink } from '../video/h264';
 import { encodeAac } from '../video/aac';
@@ -151,13 +150,15 @@ export async function renderComposite(ctx: Ctx, placements: Placement[], t: numb
     ctx.restore();
     if (timing) timing.draw[p.id] = (timing.draw[p.id] ?? 0) + performance.now() - d0;
     const items = useOverlays.getState().byWindow[p.id] ?? [];
-    if (items.length) {
-      // Overlays are placed on the window (stage); the picture sits centred in it.
+    const onPic = items.filter((it) => it.space === 'picture'), onStage = items.filter((it) => it.space !== 'picture');
+    const g = ctx as unknown as CanvasRenderingContext2D;
+    // Overlays placed on the picture move and scale with it (fit, fill, any box).
+    if (onPic.length) { ctx.save(); ctx.translate(box.x, box.y); drawOverlays(g, box.w, box.h, onPic, t); ctx.restore(); }
+    if (onStage.length) {
+      // Overlays placed on the whole window: the picture sits centred in it.
       const sw = stageA >= picA ? box.h * stageA : box.w, sh = stageA >= picA ? box.h : box.w / stageA;
       ctx.translate(box.x - (sw - box.w) / 2, box.y - (sh - box.h) / 2);
-      // Picture-in-pictures: their windows drawn at exactly this time, then placed with the other overlays.
-      const pips = items.some((it) => it.kind === 'pip') ? await renderPipImages(items, t, sw, sh, opts) : undefined;
-      drawOverlays(ctx as unknown as CanvasRenderingContext2D, sw, sh, items, t, pips);
+      drawOverlays(g, sw, sh, onStage, t);
     }
     ctx.restore();
   }
@@ -186,9 +187,8 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
   const saved = { t: tl.t, playing: tl.playing };
   tl.setPlaying(false);
   setExporting(true);
-  // Video windows shown directly or inside a picture-in-picture each get a sequential reader.
-  const shownIds = placements.flatMap((p) => [p.id, ...(useOverlays.getState().byWindow[p.id] ?? []).filter((it) => it.kind === 'pip' && it.source).map((it) => it.source!)]);
-  startExportReaders(shownIds.map((id) => exportSource(id)?.videoStream?.()).filter((s): s is string => !!s), o.t0, o.t1);
+  // Each video window in the export gets a sequential reader.
+  startExportReaders(placements.map((p) => p.id).map((id) => exportSource(id)?.videoStream?.()).filter((s): s is string => !!s), o.t0, o.t1);
   const started = performance.now();
   const timing: ExportTiming = { render: 0, encode: 0, draw: {} };
   const eta = (i: number) => (i > 2 ? ((performance.now() - started) / 1000 / i) * (frames - i) : null);
@@ -268,5 +268,5 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
   }
 }
 
-// Test hook: render composites directly (scripts/e2e-pip-sync.mjs).
-(window.__hl as Record<string, unknown>)['exporter'] = { renderComposite, computeLayout, viewsToPlacements, layoutViews, frameTimes };
+// Test hook: render composites directly (scripts/e2e-*.mjs).
+(window.__hl as Record<string, unknown>)['exporter'] = { renderComposite, computeLayout, viewsToPlacements, layoutViews, frameTimes, pictureBox };
