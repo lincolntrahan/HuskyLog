@@ -4,6 +4,7 @@ import { useTimeline } from '../data/timeline';
 import { drawOverlays } from './draw';
 import { newWidget, useOverlays, type OverlayItem } from './model';
 import { lineValue, useOverlayData } from './values';
+import { onPipReady } from './pip';
 import { OverlayEditor } from './OverlayEditor';
 
 /** The bit of dockview's panel api the layer needs (parameters round-trip). */
@@ -58,7 +59,7 @@ export function OverlayLayer({ api, initial }: { api: ParamsApi; initial?: Overl
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const t = useTimeline.getState().t;
-      drawOverlays(ctx, w, h, items, t);
+      drawOverlays(ctx, w, h, items, t, undefined, dpr);
       diag.draws++; diag.w = w; diag.h = h;
       diag.lines = items.map((it) => (it.lines ?? []).map((l) => { const v = lineValue(l, it, t); return `${v.label} ${v.text}`.trim(); }));
     };
@@ -67,7 +68,14 @@ export function OverlayLayer({ api, initial }: { api: ParamsApi; initial?: Overl
     const u2 = useOverlayData.subscribe(draw);
     const ro = new ResizeObserver(draw);
     ro.observe(root);
-    return () => { u1(); u2(); ro.disconnect(); };
+    // Picture-in-pictures change without the playhead moving (a playing video, the map camera): redraw ~30×/s.
+    const hasPip = items.some((it) => it.kind === 'pip' && it.source);
+    const u3 = hasPip ? onPipReady(draw) : () => undefined;
+    const hostWin = root.ownerDocument.defaultView ?? window;
+    let raf = 0, last = 0;
+    const loop = (now: number) => { if (now - last > 32) { last = now; draw(); } raf = hostWin.requestAnimationFrame(loop); };
+    if (hasPip) raf = hostWin.requestAnimationFrame(loop);
+    return () => { u1(); u2(); u3(); ro.disconnect(); hostWin.cancelAnimationFrame(raf); };
   }, [items, win]);
 
   // Edit-mode keys on the host window (works inside pop-outs too).
@@ -123,14 +131,14 @@ export function OverlayLayer({ api, initial }: { api: ParamsApi; initial?: Overl
             <div key={it.id} className={`overlay-box${it.id === selected ? ' sel' : ''}`} data-overlay={it.id}
               style={{ left: `${it.rect.x * 100}%`, top: `${it.rect.y * 100}%`, width: `${it.rect.w * 100}%`, height: `${it.rect.h * 100}%` }}
               onMouseDown={(e) => startDrag(e, it, 'move')}>
-              <span className="overlay-tag">{it.kind === 'adi' ? 'Horizon' : it.kind === 'sticks' ? 'Sticks' : 'Readout'}</span>
+              <span className="overlay-tag">{it.kind === 'adi' ? 'Horizon' : it.kind === 'sticks' ? 'Sticks' : it.kind === 'pip' ? 'Picture-in-picture' : 'Readout'}</span>
               {it.id === selected && HANDLES.map((h) => (
                 <span key={h} className={`overlay-handle h-${h}`} data-handle={h} onMouseDown={(e) => startDrag(e, it, h)} />
               ))}
             </div>
           ))}
           <div className="overlay-toolbar" onMouseDown={(e) => e.stopPropagation()}>
-            <button onClick={() => st().add(win, newWidget())} title="Add a widget, then pick its type (readout, horizon, pilot sticks) in its menu">＋ Widget</button>
+            <button onClick={() => st().add(win, newWidget())} title="Add a widget, then pick its type (readout, horizon, pilot sticks, picture-in-picture) in its menu">＋ Widget</button>
             <span className="muted small" title="drag to move (Alt: no snap) · handles resize · arrows nudge · Del removes">drag to move (Alt: no snap) · handles resize · arrows nudge · Del removes</span>
             <button className="primary" onClick={() => st().setEditing(null)}>Done</button>
           </div>

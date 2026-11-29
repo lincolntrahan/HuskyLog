@@ -33,7 +33,9 @@ export interface WorkspaceStream {
 export interface WorkspaceSync {
   events: { id: string; name: string; color: string }[];
   markers: Record<string, { eventId: string; t: number }[]>;
-  options: Record<string, { offsetOnly?: boolean; nudge?: number; trim?: [number, number] }>;
+  options: Record<string, { offsetOnly?: boolean; nudge?: number; offset?: number; trim?: [number, number] }>;
+  /** Kept part of the session (master time), one trim for every stream. */
+  trim?: [number, number] | null;
   reference: string | null;
 }
 
@@ -70,7 +72,7 @@ export function parseWorkspace(text: string): Workspace {
     app: w.app ?? '',
     saved: w.saved ?? '',
     streams: (w.streams ?? []).filter((s) => s && s.id && s.file),
-    sync: { events: w.sync?.events ?? [], markers: w.sync?.markers ?? {}, options: w.sync?.options ?? {}, reference: w.sync?.reference ?? null },
+    sync: { events: w.sync?.events ?? [], markers: w.sync?.markers ?? {}, options: w.sync?.options ?? {}, reference: w.sync?.reference ?? null, trim: w.sync?.trim ?? null },
     layout: w.layout ?? null,
     expressions: w.expressions ?? {},
     cameras: w.cameras ?? {},

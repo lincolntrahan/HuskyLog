@@ -75,6 +75,22 @@ describe('time-sync solver', () => {
     ] }).streams['v']!;
     expect(r.b).toBeCloseTo(298 + 1 / 30, 9);
   });
+
+  it('places a stream by hand when no align point ties it, and align points win', () => {
+    const byHand = solve({ reference: 'log', streams: [
+      { id: 'log', markers: [{ eventId: 'a', t: 300 }] },
+      { id: 'v', offset: 250, markers: [] },
+      { id: 'w', markers: [] },
+    ] }).streams;
+    expect(byHand['v']).toMatchObject({ status: 'synced', a: 1, b: 250, manual: true });
+    expect(byHand['w']!.status).toBe('unsynced');
+    const snapped = solve({ reference: 'log', streams: [
+      { id: 'log', markers: [{ eventId: 'a', t: 300 }] },
+      { id: 'v', offset: 250, markers: [{ eventId: 'a', t: 2 }] },
+    ] }).streams['v']!;
+    expect(snapped.b).toBeCloseTo(298, 9);
+    expect(snapped.manual).toBeUndefined();
+  });
 });
 
 import { snapEdge, smooth } from './snap';

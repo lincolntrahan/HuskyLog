@@ -199,7 +199,7 @@ progress { width: 140px; }
 .ev-chip { display: inline-flex; gap: 6px; align-items: center; border-width: 1px; }
 .ev-chip.on { background: #23364d; }
 .sync-hint { margin-left: auto; font-size: 11px; }
-.lanes { overflow: auto; padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.lanes { overflow: auto; padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 0; position: relative; }
 .lane { display: grid; grid-template-columns: 240px 1fr; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .lane.sel { border-color: var(--accent); }
 .lane-head { padding: 6px 8px; background: var(--bg-2); cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -357,3 +357,19 @@ button.link { background: none; border: none; color: #4ea1ff; padding: 0; text-d
 .opt-row button { padding: 2px 7px; font-size: 12px; }
 .oe-type { display: inline-flex; gap: 8px; align-items: center; }
 .oe-presets { display: grid; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+
+/* Sync: trim wipers (one trim for every clip) */
+.trim-row { order: -1; display: grid; grid-template-columns: 240px 1fr; border: 1px solid transparent; min-height: 24px; }
+.trim-head { display: flex; gap: 8px; align-items: center; padding: 0 8px; font-size: 12px; }
+.trim-head .small-btn { padding: 0 6px; font-size: 11px; }
+.trim-body { position: relative; background: #0f1318; border-radius: 4px; min-width: 0; }
+.trim-kept { position: absolute; top: 3px; bottom: 3px; background: rgba(255, 159, 67, 0.28); border: 1px solid #ff9f43; border-radius: 3px; }
+.trim-row.off .trim-kept { background: rgba(140, 150, 160, 0.12); border-color: #4a5360; }
+.trim-row.off .trim-head b { color: var(--fg-dim); }
+.trim-wiper { position: absolute; top: 0; width: 12px; margin-left: -6px; cursor: ew-resize; z-index: 6; }
+.trim-wiper::before { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: #ff9f43; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.trim-wiper .trim-grip { position: absolute; left: 0; top: 4px; width: 12px; height: 18px; border-radius: 3px; background: #ff9f43; }
+.trim-wiper:hover::before { width: 3px; }
+.trim-wiper.off { cursor: not-allowed; }
+.trim-wiper.off::before, .trim-wiper.off .trim-grip { background: #4a5360; box-shadow: none; }
+.follow-custom { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; } .follow-custom input { width: 52px; }

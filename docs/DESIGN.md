@@ -1431,3 +1431,59 @@ summary's units):
 
 Unit tests (97), Phases 4, 6 and 7, e2e:features, sticks and ux3 pass. Phase 5
 and the UX harness pass apart from their known machine-state checks.
+
+## Appendix P. Picture-in-picture, rolling graph, Sync on one timeline (2026-11-28)
+
+**Picture-in-picture widget** (`overlay/pip.ts`, kind `'pip'`): another window
+drawn inside this one, so a single exported window carries several views
+instead of a grid.
+- The widget menu picks the window (any video, 3D map, graph or horizon window
+  except itself). Picking one fits the box to that window's shape.
+- The source's own overlays are drawn on top. Its picture-in-pictures are
+  left out (no nesting).
+- Live: a shown source is copied from its screen pixels at once (new
+  `ExportSource.live()`), about 30×/s. A hidden source (an inactive tab)
+  renders with its export `draw()` in the background, latest wins.
+- The 3D map renders off screen at the requested size while its tab is
+  hidden. If it has never been shown it says so.
+- Export: `renderComposite` renders every inset with `draw()` at the exact
+  frame time (`renderPipImages`). Video windows inside insets get their own
+  sequential `FrameReader`s.
+- `sourceAspect()` remembers a window's shape while it is hidden.
+
+**Rolling-window graph** (`GraphCfg.follow`): the graph bar's Window menu.
+- Choices: whole log, ± 2/5/10/30/60 s, or custom seconds before and after
+  the playhead.
+- The plot follows the playhead; the wheel widens or narrows the window.
+- Export rebuilds the plot for each frame time synchronously (`uPlot.batch`),
+  so an inset graph scrolls in the export too.
+
+**Sync on one timeline:** the Local / Aligned switch is gone. Every lane sits
+on the master timeline.
+- Each lane has a clip bar along its top. Dragging it slides the clip:
+  `StreamOptions.offset`, solved as `manual` (master = local + offset) when no
+  align point ties the stream to the others.
+- An align point shared with a lined-up stream wins: the clip snaps into place
+  and its bar locks (the reference is always locked).
+- A clip that is neither dragged nor aligned is "not lined up": it sits at the
+  reference's start and Review doesn't show it.
+
+**One trim for every clip** (`useSync.trim`, master time, saved in the
+workspace):
+- A pair of wipers runs down through all lanes, plus "Start here / End here"
+  at the cursor.
+- The wipers are greyed out until every clip is lined up.
+- `trimOf(id)` maps the trim into each stream's own time, so every existing
+  consumer (graphs, map, readouts, video, Pack & Go, compress) is unchanged.
+- Older workspaces' per-stream trims become their common master range.
+- Compress and Pack & Go move a hand-placed offset with the cut (the trim
+  itself is in master time and doesn't move).
+
+**Verified:** `scripts/e2e-pip-sync.mjs` (20 checks) covers:
+- Sync: drag, snap, lock, wipers, Review domain, saving;
+- graph: window follows the playhead, ± 5 s, custom;
+- picture-in-picture: menu and shape; live graph, hidden horizon and map
+  insets; an export composite with all three; the rolling inset moving
+  between frame times; a real MP4 export showing the inset.
+
+`e2e-phase4` and `e2e-ux3` were updated for the new Sync model.

@@ -3,6 +3,7 @@ import { drawAdi, forCamera } from '../adi/drawAdi';
 import type { OverlayItem } from './model';
 import { adiState, lineValue, sticksState, streamOf } from './values';
 import { gimbals } from '@core/overlay/sticks';
+import { drawPip } from './pip';
 
 /**
  * Canvas drawing for overlays. The live overlay layer and video export
@@ -67,11 +68,16 @@ export function drawAdiOverlay(ctx: CanvasRenderingContext2D, item: OverlayItem,
   ctx.restore();
 }
 
-/** Draws every overlay of a window onto ctx (w×h CSS pixels) at master time t. */
-export function drawOverlays(ctx: CanvasRenderingContext2D, w: number, h: number, items: OverlayItem[], tMaster: number): void {
+/**
+ * Draws every overlay of a window onto ctx (w×h CSS pixels) at master time t.
+ * `images`: export's pictures for picture-in-picture widgets (renderPipImages);
+ * without them those draw live. `dpr`: device pixels per CSS pixel (live).
+ */
+export function drawOverlays(ctx: CanvasRenderingContext2D, w: number, h: number, items: OverlayItem[], tMaster: number, images?: Map<string, CanvasImageSource>, dpr = 1): void {
   for (const it of items) {
     const r = toPx(it.rect, w, h);
-    if (it.kind === 'readout') drawReadout(ctx, it, r.x, r.y, r.w, r.h, tMaster);
+    if (it.kind === 'pip') drawPip(ctx, it, r.x, r.y, r.w, r.h, tMaster, images?.get(it.id), dpr);
+    else if (it.kind === 'readout') drawReadout(ctx, it, r.x, r.y, r.w, r.h, tMaster);
     else if (it.kind === 'sticks') drawSticksOverlay(ctx, it, r.x, r.y, r.w, r.h, tMaster);
     else drawAdiOverlay(ctx, it, r.x, r.y, r.w, r.h, tMaster);
   }

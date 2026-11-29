@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
-import { registerExportSource } from '../export/registry';
+import { drawMessage, registerExportSource } from '../export/registry';
 import type { OverlayItem } from '../overlay/model';
 // Import from @cesium/engine (not the `cesium` umbrella package): the umbrella
 // pulls in Cesium's Knockout-based widgets, which need eval() and break our
@@ -61,7 +61,7 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
   const [cacheOpen, setCacheOpen] = useState(false);
   const [track, setTrack] = useState<Track | null>(null);
   const crop = useTimeline((s) => s.crop);
-  const trimKey = useSync((s) => JSON.stringify(primaryLog() ? s.options[primaryLog()!.id]?.trim ?? null : null));
+  const trimKey = useSync((s) => JSON.stringify(primaryLog() ? [s.trim, s.solution.streams[primaryLog()!.id]?.b ?? null] : null));
   const [ground, setGround] = useState<{ h: number; source: string } | null>(null);
   const logs = useLogs();
   const primary = primaryLog();
@@ -96,7 +96,7 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
     let stopped = false;
     let raf = 0;
     let rafWin: Window | null = null;
-    let snapReq: { t: number; frames: number; deadline: number; done: (c: HTMLCanvasElement) => void } | null = null;
+    let snapReq: { t: number; w: number; h: number; frames: number; deadline: number; done: (c: HTMLCanvasElement) => void } | null = null;
     let lastTick = 0;
     let past: Primitive | null = null;
     let pastIdx = -1;
@@ -305,6 +305,24 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
           }
           const gl = (viewer.scene as unknown as { context: { _gl: WebGLRenderingContext } }).context._gl;
           d.contextLost = gl.isContextLost();
+        } else if (viewer && canvas && snapReq) {
+          // Hidden (an inactive tab): render off screen at the requested size, for export
+          // or a picture-in-picture widget. WebGL draws into a detached canvas just fine.
+          const req = snapReq;
+          const pw = Math.max(2, Math.round(req.w)), ph = Math.max(2, Math.round(req.h));
+          if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+          const fr = viewer.camera.frustum as unknown as { aspectRatio?: number };
+          if (fr.aspectRatio !== undefined) fr.aspectRatio = pw / ph;
+          // Shown again later: resize to the window even if its size didn't change.
+          (viewer as unknown as { _forceResize: boolean })._forceResize = true;
+          const tNow = useTimeline.getState().t;
+          updatePose(tNow);
+          viewer.render();
+          d.frames += 1;
+          if (req.t === tNow && (++req.frames >= 2) && (viewer.scene.globe.tilesLoaded || performance.now() > req.deadline)) {
+            snapReq = null;
+            req.done(canvas);
+          }
         }
       } catch (err) {
         d.lastError = String(err);
@@ -321,12 +339,20 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
     const unregExport = registerExportSource({
       id, type: 'map3d', title: api.title ?? '3D Map', content: () => hostRef.current?.parentElement ?? null,
       draw: (c, t, w, h) => new Promise<void>((resolve) => {
+        if (!viewer) { drawMessage(c, w, h, 'Show the 3D map once to render it'); resolve(); return; }
         const fallback = window.setTimeout(() => { snapReq = null; resolve(); }, 15000);
         snapReq = {
-          t, frames: 0, deadline: performance.now() + 5000,
+          t, w, h, frames: 0, deadline: performance.now() + 5000,
           done: (cv) => { window.clearTimeout(fallback); c.drawImage(cv, 0, 0, w, h); resolve(); },
         };
       }),
+      // Picture-in-picture while the map is shown: its last rendered frame (preserveDrawingBuffer).
+      live: (c, w, h) => {
+        const cv = viewer?.scene.canvas;
+        if (!cv || !cv.isConnected || !cv.width || !cv.height) return false;
+        c.drawImage(cv, 0, 0, w, h);
+        return true;
+      },
     });
     const hl = window.__hl as Record<string, unknown>;
     hl[`snapshot:${id}`] = () => meanBrightness(viewer);

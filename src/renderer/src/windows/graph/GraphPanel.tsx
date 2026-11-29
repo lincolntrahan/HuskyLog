@@ -12,7 +12,7 @@ import { useRemoved } from '../../data/remove';
 import { channelExists, loadChannel, primaryLog, refKey, useLogs, type ChannelRef, type LoadedChannel } from '../../data/logs';
 import { fmtTime, timeDomain, useTimeline } from '../../data/timeline';
 import { ChannelPicker } from './ChannelPicker';
-import { DEFAULT_GRAPH, modeColor, nextColor, type GraphCfg, type SeriesCfg } from './model';
+import { DEFAULT_GRAPH, FOLLOW_SPANS, modeColor, nextColor, type GraphCfg, type SeriesCfg } from './model';
 import { ExportDialog, PresetMenu, StatsTable } from './GraphParts';
 import { ExpressionEditor, type ExprDraft } from './ExpressionEditor';
 import { loadExpression, useExpressions } from '../../data/expressions';
@@ -139,9 +139,21 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
     id: api.id, type: 'graph', title: api.title ?? 'Graph', content: () => hostRef.current?.parentElement ?? null,
     draw: async (c, t, w, h) => {
       const u = plotRef.current;
+      if (u) {
+        const f = stateRef.current.follow;
+        if (f) refresh([t - f.before, t + f.after]);
+        else u.batch(() => u.redraw(false));
+      }
+      paintGraph(c, t, w, h);
+    },
+    // Picture-in-picture while the graph is shown: copy the plot as it is now.
+    live: (c, w, h) => { if (!plotRef.current) return false; paintGraph(c, useTimeline.getState().t, w, h); return true; },
+  }), [api.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The plot canvas plus a legend with each line's value at t (export and picture-in-picture). */
+  const paintGraph = (c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, t: number, w: number, h: number) => {
+      const u = plotRef.current;
       c.fillStyle = '#14171c'; c.fillRect(0, 0, w, h);
       if (!u) return;
-      u.redraw(false);
       c.drawImage(u.ctx.canvas, 0, 0, w, h);
       const rows = visibleRef.current.map((r) => ({ color: r.cfg.color, text: `${r.label}  ${fmtLegend(interpAt(r.data!, t, 5 * medianDt(r.data!.t) || Infinity))} ${r.data!.unit}`.trim() }));
       if (!rows.length) return;
@@ -157,8 +169,7 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
         c.fillStyle = r.color; c.fillRect(x0 + pad, cy - fs * 0.3, fs * 0.8, fs * 0.6);
         c.fillStyle = '#d7dce3'; c.fillText(r.text, x0 + pad + fs * 1.2, cy);
       });
-    },
-  }), [api.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  };
   const domain = useMemo<[number, number]>(() => {
     let a = Infinity, b = -Infinity;
     for (const r of visible) { a = Math.min(a, r.data!.t[0]!); b = Math.max(b, r.data!.t[r.data!.t.length - 1]!); }
@@ -170,13 +181,14 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
     if (!crop) return {} as Record<string, number>;
     return Object.fromEntries(visible.map((r) => [r.key, rangeStats(r.data!, crop[0], crop[1]).mean]));
   }, [visible.map((r) => r.key).join(), crop]); // eslint-disable-line react-hooks/exhaustive-deps
-  const view = xRange ?? domain;
+  const follow = cfg.follow ?? null;
+  const view: [number, number] = follow ? [playT - follow.before, playT + follow.after] : xRange ?? domain;
 
   // ---- uPlot ----
   const hostRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
-  const stateRef = useRef({ view, domain, visible, modes: primary?.summary?.modes ?? [], armed: primary?.summary?.armed ?? [], modeBands: cfg.modeBands });
-  stateRef.current = { view, domain, visible, modes: primary?.summary?.modes ?? [], armed: primary?.summary?.armed ?? [], modeBands: cfg.modeBands };
+  const stateRef = useRef({ view, domain, visible, modes: primary?.summary?.modes ?? [], armed: primary?.summary?.armed ?? [], modeBands: cfg.modeBands, follow, setFollow: (_f: GraphCfg['follow']) => undefined as void });
+  stateRef.current = { view, domain, visible, modes: primary?.summary?.modes ?? [], armed: primary?.summary?.armed ?? [], modeBands: cfg.modeBands, follow, setFollow: (f) => setCfg({ ...cfg, follow: f }) };
 
   const structure = visible.map((r) => `${r.key}:${r.cfg.color}:${r.axis}`).join('|');
   const leftUnits = [...new Set(visible.filter((r) => r.axis === 'left').map((r) => r.data!.unit).filter(Boolean))].join(', ');
@@ -192,13 +204,17 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
     u.setSelect({ left: l, top: 0, width: Math.max(0, rr - l), height: u.over.clientHeight }, false);
   }, []);
 
-  const refresh = useCallback(() => {
+  /** Rebuilds the plot for the view (or a given range: export at an exact time). Draws synchronously. */
+  const refresh = useCallback((at?: [number, number]) => {
     const u = plotRef.current;
     if (!u) return;
-    const { view: [x0, x1], visible: vis } = stateRef.current;
+    const { view, visible: vis } = stateRef.current;
+    const [x0, x1] = at ?? view;
     const data = buildAligned(vis.map((r) => r.data!), x0, x1, u.over.clientWidth || 600);
-    u.setData(data as uPlot.AlignedData);
-    u.setScale('x', { min: x0, max: x1 });
+    u.batch(() => {
+      u.setData(data as uPlot.AlignedData);
+      u.setScale('x', { min: x0, max: x1 });
+    });
     syncSelect();
   }, [syncSelect]);
 
@@ -275,6 +291,12 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
     const over = u.over;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const fw = stateRef.current.follow;
+      if (fw) {
+        const k = e.deltaY < 0 ? 0.8 : 1.25;
+        stateRef.current.setFollow({ before: Math.max(0.2, fw.before * k), after: Math.max(0.2, fw.after * k) });
+        return;
+      }
       const [x0, x1] = stateRef.current.view;
       const [d0, d1] = stateRef.current.domain;
       const xv = u.posToVal(e.offsetX, 'x');
@@ -297,7 +319,7 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
         over.appendChild(band);
         cropDrag = { x0: e.offsetX, band };
         e.stopPropagation(); e.preventDefault();
-      } else if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      } else if ((e.button === 1 || (e.button === 0 && e.altKey)) && !stateRef.current.follow) {
         pan = { x: e.clientX, v: stateRef.current.view };
         e.stopPropagation(); e.preventDefault();
       } else if (e.button === 0) {
@@ -367,6 +389,20 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
   }, [structure, leftUnits, rightUnits, hasRight]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { refresh(); }, [view[0], view[1], refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Rolling window: follow the playhead every frame (cheap: only the window's samples are rebuilt).
+  useEffect(() => {
+    if (!follow) return;
+    return useTimeline.subscribe((s, p) => { if (s.t !== p.t) refresh([s.t - follow.before, s.t + follow.after]); });
+  }, [follow?.before, follow?.after, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "custom…" stays chosen (with its two inputs) even while the values match a preset.
+  const [customFollow, setCustomFollow] = useState(false);
+  const followSel = !follow ? 'off' : customFollow || follow.before !== follow.after || !FOLLOW_SPANS.includes(follow.before) ? 'custom' : String(follow.before);
+  const setFollowSel = (v: string) => {
+    setCustomFollow(v === 'custom');
+    if (v === 'off') return setCfg({ ...cfg, follow: null });
+    if (v === 'custom') return setCfg({ ...cfg, follow: follow ?? { before: 10, after: 10 } });
+    setCfg({ ...cfg, follow: { before: Number(v), after: Number(v) } });
+  };
   useEffect(() => { plotRef.current?.redraw(false); }, [cfg.modeBands]);
 
   // Keyboard: Esc clears selection, Z zooms to it.
@@ -427,7 +463,7 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
 
   const readT = hoverT ?? playT;
   const fmtVal = (v: number) => (Number.isNaN(v) ? '–' : Math.abs(v) >= 1000 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(2) : v.toPrecision(4));
-  (window.__hl as Record<string, unknown>)[`graph:${api.id}`] = { setCfg, getCfg: () => cfg, setXRange, refresh: () => refresh(), dataRange: () => { const d = visible[0]?.data; return d && d.t.length ? [d.t[0], d.t[d.t.length - 1]] : null; } };
+  (window.__hl as Record<string, unknown>)[`graph:${api.id}`] = { setCfg, getCfg: () => cfg, setXRange, refresh: () => refresh(), xScale: () => { const u = plotRef.current; return u ? [u.scales.x!.min, u.scales.x!.max] : null; }, dataRange: () => { const d = visible[0]?.data; return d && d.t.length ? [d.t[0], d.t[d.t.length - 1]] : null; } };
 
   return (
     <div className="hl-panel graph" tabIndex={0} onKeyDown={onKey}>
@@ -435,8 +471,20 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
         <span className="src-cell"><button onClick={() => setPicker((p) => !p)} title="Add a channel (search)">＋ Add</button><SourceMenu stream={primary?.id} specials={false} compact ariaLabel="Browse channels" onPick={addPicked} /></span>
         <button onClick={() => setExprEdit({ index: null })} disabled={!primary} title="Add a math expression, e.g. ATT.Roll - ATT.DesRoll">ƒx Expression</button>
         <PresetMenu cfg={cfg} onApply={(c) => { setErrors({}); setCfg(c); }} />
-        <button onClick={() => setXRange(null)} disabled={!xRange} title="Show the whole log (double-click the plot)">Fit</button>
-        <button onClick={() => range && setXRange(range)} disabled={!range} title="Zoom to the selected range (Z)">Zoom to selection</button>
+          <select value={followSel} onChange={(e) => setFollowSel(e.target.value)} aria-label="Graph window" className="follow-sel"
+            title="Window: the whole log, or a rolling window that follows the playhead (this much before and after it): good inside a picture-in-picture widget">
+            <option value="off">whole log</option>
+            {FOLLOW_SPANS.map((s) => <option key={s} value={s}>± {s} s</option>)}
+            <option value="custom">custom…</option>
+          </select>
+        {followSel === 'custom' && follow && (
+          <span className="follow-custom">
+            <input type="number" min={0} step={1} value={+follow.before.toFixed(2)} onChange={(e) => setCfg({ ...cfg, follow: { ...follow, before: Math.max(0, Number(e.target.value) || 0) } })} aria-label="Seconds before the playhead" title="Seconds shown before the playhead" /> s past
+            <input type="number" min={0} step={1} value={+follow.after.toFixed(2)} onChange={(e) => setCfg({ ...cfg, follow: { ...follow, after: Math.max(0, Number(e.target.value) || 0) } })} aria-label="Seconds after the playhead" title="Seconds shown after the playhead" /> s future
+          </span>
+        )}
+        <button onClick={() => setXRange(null)} disabled={!xRange || !!follow} title="Show the whole log (double-click the plot)">Fit</button>
+        <button onClick={() => range && setXRange(range)} disabled={!range || !!follow} title="Zoom to the selected range (Z)">Zoom to selection</button>
         <button onClick={() => setExporting(true)} disabled={!visible.length} title="Export the selection, the crop range or the whole log as CSV">Export CSV…</button>
         <label className="chk"><input type="checkbox" checked={cfg.modeBands} onChange={(e) => setCfg({ ...cfg, modeBands: e.target.checked })} /> Modes</label>
         <span className="graph-hint muted">drag: select · right-drag: crop workspace · click: playhead · wheel: zoom · Alt/middle-drag: pan</span>

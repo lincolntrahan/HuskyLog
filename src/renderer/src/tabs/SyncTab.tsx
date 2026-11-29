@@ -13,10 +13,11 @@ import { snapEdge, smooth } from '@core/timesync/snap';
 import { toLocal, toMaster } from '@core/timesync/solver';
 import { useLogs, channelExists } from '../data/logs';
 import { useMedia, mediaSource } from '../data/media';
-import { allStreams, useSync } from '../data/sync';
+import { allAligned, allStreams, useSync } from '../data/sync';
+import { TrimWipers } from '../sync/TrimWipers';
 import { useExpressions, loadExpression } from '../data/expressions';
 import { fmtTime } from '../data/timeline';
-import { Lane, type LaneSignal } from '../sync/Lane';
+import { Lane, STRIP, type LaneSignal } from '../sync/Lane';
 import { SourceMenu } from '../ui/SourceMenu';
 import { StepButtons } from '../ui/StepButtons';
 import { useApp } from '../store';
@@ -27,8 +28,10 @@ const ACC_MAG = 'sqrt(IMU.AccX^2 + IMU.AccY^2 + IMU.AccZ^2)';
 const isThrottleLike = (id: string, label?: string) => label === 'Throttle' || /^(AETR\.Thr|CTUN\.ThO|RCIN\.C3)$/.test(id);
 
 /**
- * Sync tab (DESIGN §5.5): one lane per stream; put the same named event on each
- * stream (prop start, touchdown…) and the solver lines them up.
+ * Sync tab (DESIGN §5.5): one lane per stream on a shared master timeline.
+ * Drag a clip's bar to line it up by eye, or put the same named align point
+ * (prop start, touchdown…) on two streams and the solver snaps it into place.
+ * Once every clip is lined up, one pair of trim wipers cuts them all at once.
  */
 export function SyncTab() {
   const logs = useLogs();
@@ -37,9 +40,8 @@ export function SyncTab() {
   const sync = useSync();
   const streams = useMemo(() => allStreams(), [logs, media]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [mode, setMode] = useState<'local' | 'aligned'>('local');
-  const [views, setViews] = useState<Record<string, [number, number]>>({});
-  const [alignedView, setAlignedView] = useState<[number, number] | null>(null);
+  // The shared view, in master time (null: fit every clip).
+  const [masterView, setMasterView] = useState<[number, number] | null>(null);
   const [cursors, setCursors] = useState<Record<string, number>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [activeEvent, setActiveEvent] = useState<string | null>(null);
@@ -59,23 +61,38 @@ export function SyncTab() {
     const v = media.videos[id]?.video;
     return v ? [v.startS, v.endS] : [0, 1];
   };
-  const viewOf = (id: string): [number, number] => {
-    if (mode === 'aligned') {
-      const s = sync.solution.streams[id];
-      const av = alignedView ?? masterRange();
-      return s && s.status !== 'unsynced' ? [toLocal(s, av[0]), toLocal(s, av[1])] : rangeOf(id);
-    }
-    return views[id] ?? rangeOf(id);
+  /** Where a stream sits on the shared timeline: its solution, or (not lined up yet) its hand placement, else at the start of the reference. */
+  const disp = (id: string): { a: number; b: number } => {
+    const s = sync.solution.streams[id];
+    if (s && s.status !== 'unsynced') return s;
+    const off = sync.options[id]?.offset;
+    if (off !== undefined) return { a: 1, b: off };
+    const ref = streams.find((x) => sync.solution.streams[x.id]?.status === 'reference');
+    return { a: 1, b: (ref ? rangeOf(ref.id)[0] : 0) - rangeOf(id)[0] };
+  };
+  /** Every clip's span on the shared timeline. */
+  const fullRange = (): [number, number] => {
+    let a = Infinity, b = -Infinity;
+    for (const st of streams) { const d = disp(st.id); const [l0, l1] = rangeOf(st.id); a = Math.min(a, toMaster(d, l0)); b = Math.max(b, toMaster(d, l1)); }
+    return Number.isFinite(a) ? [a, b] : [0, 1];
   };
   const masterRange = (): [number, number] => {
-    let a = Infinity, b = -Infinity;
-    for (const st of streams) {
-      const s = sync.solution.streams[st.id];
-      if (!s || s.status === 'unsynced') continue;
-      const [l0, l1] = rangeOf(st.id);
-      a = Math.min(a, toMaster(s, l0)); b = Math.max(b, toMaster(s, l1));
-    }
-    return Number.isFinite(a) ? [a, b] : [0, 1];
+    const [a, b] = fullRange();
+    const m = (b - a) * 0.02;
+    return [a - m, b + m];
+  };
+  const mview = masterView ?? masterRange();
+  const viewOf = (id: string): [number, number] => { const d = disp(id); return [toLocal(d, mview[0]), toLocal(d, mview[1])]; };
+  const aligned = useMemo(() => allAligned(), [sync.solution, streams]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Dragging a clip's bar: master = local + offset follows the mouse. */
+  const dragRef = useRef<{ id: string; b0: number } | null>(null);
+  const onClipDrag = (id: string, phase: 'start' | 'move' | 'end', dt: number) => {
+    if (phase === 'start') { dragRef.current = { id, b0: disp(id).b }; setMasterView(mview); return; }
+    const d = dragRef.current;
+    if (!d || d.id !== id) return;
+    const a = disp(id).a;
+    sync.setOptions(id, { offset: d.b0 + dt * a - (sync.options[id]?.nudge ?? 0) });
+    if (phase === 'end') dragRef.current = null;
   };
 
   // Log lanes: default channels = throttle output, ESC RPM, IMU acceleration magnitude.
@@ -119,7 +136,8 @@ export function SyncTab() {
 
   const sel = streams.find((s) => s.id === selected);
   const cursor = selected ? cursors[selected] ?? null : null;
-  const setCursor = (id: string, t: number) => { setCursors((c) => ({ ...c, [id]: t })); setSuggest((s) => ({ ...s, [id]: null })); };
+  // A lane's cursor stays on its clip (the shared timeline extends past short clips).
+  const setCursor = (id: string, t0: number) => { const [a, b] = rangeOf(id); const t = Math.max(a, Math.min(b, t0)); setCursors((c) => ({ ...c, [id]: t })); setSuggest((s) => ({ ...s, [id]: null })); };
 
   // ---- playback (find the moment by playing and scrubbing) ----
   const [playing, setPlaying] = useState(false);
@@ -168,11 +186,11 @@ export function SyncTab() {
 
   /** Keeps the cursor in view while playing (pans the lane). */
   const follow = (id: string, t: number) => {
-    if (mode === 'aligned') return;
-    setViews((x) => {
-      const v = x[id] ?? rangeOf(id);
+    const tm = toMaster(disp(id), t);
+    setMasterView((x) => {
+      const v = x ?? masterRange();
       const span = v[1] - v[0];
-      if (t > v[0] + span * 0.92 || t < v[0]) return { ...x, [id]: [t - span * 0.1, t + span * 0.9] };
+      if (tm > v[0] + span * 0.92 || tm < v[0]) return [tm - span * 0.1, tm + span * 0.9];
       return x;
     });
   };
@@ -281,16 +299,17 @@ export function SyncTab() {
     setActiveEvent(ev);
     sync.setMarker(sel.id, ev, cursor);
   };
-  // Trim: keep only part of a stream (its own time). Saved with the sync options.
-  const trim = sel ? sync.options[sel.id]?.trim ?? null : null;
-  const setTrimEdge = (edge: 0 | 1) => {
-    if (!sel || cursor === null) return;
-    const [a, b] = rangeOf(sel.id);
-    const cur = trim ?? [a, b];
-    const next: [number, number] = edge === 0 ? [cursor, Math.max(cursor + 0.1, cur[1])] : [Math.min(cur[0], cursor - 0.1), cursor];
-    sync.setOptions(sel.id, { trim: [Math.max(a, next[0]), Math.min(b, next[1])] });
+  // Trim: one master-time range that cuts every stream (needs every clip lined up). Saved in the workspace.
+  const trim = sync.trim;
+  const setTrimEdge = (edge: 0 | 1, at?: number) => {
+    if (!aligned) return;
+    const tm = at ?? (sel && cursor !== null ? toMaster(disp(sel.id), cursor) : null);
+    if (tm === null) return;
+    const cur = trim ?? fullRange();
+    const next: [number, number] = edge === 0 ? [Math.min(tm, cur[1] - 0.1), cur[1]] : [cur[0], Math.max(tm, cur[0] + 0.1)];
+    sync.setTrim(next);
   };
-  const clearTrim = () => { if (sel) sync.setOptions(sel.id, { trim: undefined }); };
+  const clearTrim = () => sync.setTrim(null);
   const addEvent = () => {
     const name = newEvent.trim();
     if (!name) return;
@@ -319,7 +338,7 @@ export function SyncTab() {
     return () => window.removeEventListener('keydown', h);
   }, [appTab]);
 
-  (window.__hl as Record<string, unknown>)['sync'] = { setCursor, setSelected, place, snap, acceptSnap, setActiveEvent, step, stepBy, getSuggest: () => suggest, getCursors: () => cursors, setPlaying, isPlaying: () => playing, setRate, setSound };
+  (window.__hl as Record<string, unknown>)['sync'] = { setCursor, setSelected, place, snap, acceptSnap, setActiveEvent, step, stepBy, getSuggest: () => suggest, getCursors: () => cursors, setPlaying, isPlaying: () => playing, setRate, setSound, getView: () => mview, setView: setMasterView, onClipDrag, setTrimEdge, disp };
 
   const activeName = sync.events.find((e) => e.id === activeEvent)?.name ?? '';
   const selChannels = sel?.kind === 'log' ? laneChannels[sel.id] ?? [] : [];
@@ -334,20 +353,16 @@ export function SyncTab() {
   return (
     <div className="sync">
       <div className="sync-bar">
-        <span className="muted">View</span>
-        <div className="seg">
-          <button className={mode === 'local' ? 'primary' : ''} onClick={() => setMode('local')} title="Each lane scrubs in its own time">Local</button>
-          <button className={mode === 'aligned' ? 'primary' : ''} onClick={() => { setMode('aligned'); setAlignedView(masterRange()); }} title="All lanes on the master timeline using the current solution">Aligned</button>
-        </div>
-        <span className="muted">Events</span>
+        <span className="muted">Align points</span>
         {sync.events.map((e) => (
           <button key={e.id} className={`ev-chip${e.id === activeEvent ? ' on' : ''}`} style={{ borderColor: e.color }} onClick={() => setActiveEvent(e.id)}>
             <span className="dot" style={{ background: e.color }} />{e.name}
           </button>
         ))}
-        <input value={newEvent} onChange={(e) => setNewEvent(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addEvent()} placeholder="New event (e.g. Prop start)" aria-label="New event name" style={{ width: 190 }} />
-        <button onClick={addEvent} disabled={!newEvent.trim()}>Add event</button>
-        <span className="sync-hint muted">drag: scrub · Space play/pause · ←/→ frame/sample · S snap · Enter accept · M place marker · wheel zoom · Alt-drag pan</span>
+        <input value={newEvent} onChange={(e) => setNewEvent(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addEvent()} placeholder="New align point (e.g. Prop start)" aria-label="New event name" style={{ width: 190 }} />
+        <button onClick={addEvent} disabled={!newEvent.trim()}>Add</button>
+        <button onClick={() => setMasterView(null)} disabled={!masterView} title="Show every clip">Fit</button>
+        <span className="sync-hint muted">drag a clip's bar: slide it · drag below: scrub · Space play/pause · ←/→ frame/sample · S snap · M place align point · wheel zoom · Alt-drag pan</span>
       </div>
 
       <div className="lanes">
@@ -355,12 +370,15 @@ export function SyncTab() {
           const s = sync.solution.streams[st.id];
           const status = s?.status ?? 'unsynced';
           const v = viewOf(st.id);
+          const d = disp(st.id);
+          const lock = status === 'reference' ? 'The reference: the other clips line up to it' : status === 'synced' && !s?.manual ? 'Lined up by align points (remove them to drag it)' : null;
+          const localTrim: [number, number] | null = trim ? [toLocal(d, trim[0]), toLocal(d, trim[1])] : null;
           return (
             <div key={st.id} className={`lane${selected === st.id ? ' sel' : ''}`}>
               <div className="lane-head" onClick={() => setSelected(st.id)}>
                 <div className="lane-name">{st.kind === 'video' ? '🎥' : '📈'} {st.name}</div>
                 <div className={`lane-status st-${status}`}>
-                  {status === 'reference' ? 'Reference (master time)' : status === 'synced' ? `Synced · offset ${s!.b.toFixed(3)} s${s!.usedDrift ? ` · ${s!.driftPpm.toFixed(0)} ppm` : ''}` : 'Not synced'}
+                  {status === 'reference' ? 'Reference (master time)' : status === 'synced' ? `${s!.manual ? 'Placed by hand' : 'Lined up'} · offset ${s!.b.toFixed(3)} s${s!.usedDrift ? ` · ${s!.driftPpm.toFixed(0)} ppm` : ''}` : 'Not lined up: drag its bar or add an align point'}
                 </div>
                 {st.kind === 'log' && (
                   <div className="lane-chans">
@@ -385,25 +403,26 @@ export function SyncTab() {
                   cursor={cursors[st.id] ?? null}
                   suggestion={suggest[st.id] ?? null}
                   selected={selected === st.id}
-                  dim={mode === 'aligned' && status === 'unsynced' ? 'Not synced yet — place at least one shared event in Local mode' : null}
-                  trim={sync.options[st.id]?.trim ?? null}
-                  toDisplay={mode === 'aligned' && s && status !== 'unsynced' ? (t) => toMaster(s, t) : undefined}
-                  fromDisplay={mode === 'aligned' && s && status !== 'unsynced' ? (t) => toLocal(s, t) : undefined}
+                  trim={localTrim}
+                  toDisplay={(t) => toMaster(d, t)}
+                  fromDisplay={(t) => toLocal(d, t)}
+                  clip={rangeOf(st.id)}
+                  clipLabel={st.name}
+                  clipColor={st.kind === 'video' ? '#2f6fb3' : '#2f8a5e'}
+                  clipLock={lock}
+                  onClipDrag={(ph, dt) => onClipDrag(st.id, ph, dt)}
                   onSelect={() => setSelected(st.id)}
                   onCursor={(t) => setCursor(st.id, t)}
                   onScrub={(on) => { if (on) { setPlaying(false); setSelected(st.id); } }}
                   onMarkerDrag={(ev, t) => sync.setMarker(st.id, ev, t)}
-                  onView={(nv) => {
-                    if (mode === 'aligned') {
-                      const sl = sync.solution.streams[st.id];
-                      if (sl && sl.status !== 'unsynced') setAlignedView([toMaster(sl, nv[0]), toMaster(sl, nv[1])]);
-                    } else setViews((x) => ({ ...x, [st.id]: nv }));
-                  }}
+                  onView={(nv) => setMasterView([toMaster(d, nv[0]), toMaster(d, nv[1])])}
                 />
               </div>
             </div>
           );
         })}
+        {/* Last in the DOM (lanes stay .lane:nth-child(n)), shown first via CSS order. */}
+        <TrimWipers view={mview} trim={trim} full={fullRange()} enabled={aligned} onChange={(r) => sync.setTrim(r)} onClear={clearTrim} />
       </div>
 
       <div className="sync-bottom">
@@ -441,12 +460,12 @@ export function SyncTab() {
                 </div>
               </div>
               <div className="tool-group">
-                <div className="tool-title">Trim</div>
+                <div className="tool-title">Trim all</div>
                 <div className="tool-row">
-                  <button onClick={() => setTrimEdge(0)} disabled={cursor === null} title="Cut everything before the cursor" aria-label="Trim start here">⟦ Start here</button>
-                  <button onClick={() => setTrimEdge(1)} disabled={cursor === null} title="Cut everything after the cursor" aria-label="Trim end here">End here ⟧</button>
+                  <button onClick={() => setTrimEdge(0)} disabled={!aligned || cursor === null} title="Cut every clip before the cursor" aria-label="Trim start here">⟦ Start here</button>
+                  <button onClick={() => setTrimEdge(1)} disabled={!aligned || cursor === null} title="Cut every clip after the cursor" aria-label="Trim end here">End here ⟧</button>
                   {trim && <button onClick={clearTrim} aria-label="Clear trim">Clear</button>}
-                  <span className="muted small">{trim ? `keeps ${fmtTime(trim[0])} → ${fmtTime(trim[1])}` : 'whole stream'}</span>
+                  <span className="muted small">{!aligned ? 'line up every clip first' : trim ? `keeps ${fmtTime(trim[0])} → ${fmtTime(trim[1])} (${(trim[1] - trim[0]).toFixed(1)} s)` : 'drag the wipers or use the cursor'}</span>
                 </div>
               </div>
               {sel.kind === 'log' && (
@@ -488,7 +507,7 @@ export function SyncTab() {
                 return (
                   <tr key={st.id}>
                     <td>{st.name}</td>
-                    <td className={`st-${s?.status}`}>{s?.status ?? '—'}{s?.warning ? ' ⚠' : ''}</td>
+                    <td className={`st-${s?.status}`}>{s?.manual ? 'by hand' : s?.status === 'synced' ? 'lined up' : s?.status === 'unsynced' ? 'not lined up' : s?.status ?? '—'}{s?.warning ? ' ⚠' : ''}</td>
                     <td className="mono">{s && s.status === 'synced' ? `${s.b.toFixed(3)} s` : ''}</td>
                     <td className="mono">{s?.usedDrift ? `${s.driftPpm.toFixed(0)} ppm` : s?.status === 'synced' ? 'off' : ''}</td>
                     <td className="mono small" title={s?.warning}>{(s?.residuals ?? []).map((r) => `${sync.events.find((e) => e.id === r.eventId)?.name ?? r.eventId}: ${r.ms.toFixed(1)} ms`).join(' · ')}</td>

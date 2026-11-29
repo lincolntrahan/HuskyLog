@@ -21,6 +21,20 @@ registerHlFileScheme();
 // HUSKYLOG_PROFILE lets a test act as a second computer (fresh profile).
 if (E2E) app.setPath('userData', process.env['HUSKYLOG_PROFILE'] ?? join(tmpdir(), 'huskylog-e2e-profile'));
 
+/**
+ * HUSKYLOG_DISPLAY=offscreen (automated tests): every window opens beyond the
+ * left edge of the desktop, never takes focus and stays off the taskbar, so a
+ * test run never pops up over what you're doing. Chromium would treat such a
+ * window as hidden and pause its rendering (rAF, video); these switches keep
+ * it running as if it were on screen.
+ */
+const OFFSCREEN = process.env['HUSKYLOG_DISPLAY'] === 'offscreen';
+if (OFFSCREEN) {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+}
+
 // One running instance: double-clicking a .hlpack/.hlws while HuskyLog is open
 // hands the file to the existing window (which asks about unsaved changes).
 // Test runs skip this so they never collide with an installed copy.
@@ -73,6 +87,10 @@ function windowChrome(): Electron.BrowserWindowConstructorOptions {
 /** Optional display placement (HUSKYLOG_DISPLAY=secondary), used so automated
  *  test runs open on a second monitor instead of over whatever the user is doing. */
 function placement(w: number, h: number, offset = 0): { x?: number; y?: number } {
+  if (OFFSCREEN) {
+    const all = screen.getAllDisplays();
+    return { x: Math.min(...all.map((d) => d.bounds.x)) - w - 400 - offset, y: Math.min(...all.map((d) => d.bounds.y)) + offset };
+  }
   if (process.env['HUSKYLOG_DISPLAY'] !== 'secondary') return {};
   const primary = screen.getPrimaryDisplay();
   const d = screen.getAllDisplays().find((x) => x.id !== primary.id);
@@ -92,8 +110,8 @@ function featureBounds(features: string): Electron.Rectangle | undefined {
 function createMainWindow(): BrowserWindow {
   // Test runs on another display open without stealing keyboard focus, and
   // never reuse a remembered position on the primary monitor.
-  const quiet = process.env['HUSKYLOG_DISPLAY'] === 'secondary';
-  const saved = mainBounds(quiet);
+  const quiet = process.env['HUSKYLOG_DISPLAY'] === 'secondary' || OFFSCREEN;
+  const saved = OFFSCREEN ? undefined : mainBounds(quiet);
   const win = new BrowserWindow({
     ...windowChrome(),
     width: 1500,
@@ -101,6 +119,7 @@ function createMainWindow(): BrowserWindow {
     ...placement(1500, 950),
     ...(saved?.bounds ?? {}),
     show: false,
+    ...(OFFSCREEN ? { skipTaskbar: true, focusable: false } : {}),
     title: 'HuskyLog',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -141,17 +160,18 @@ function createMainWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(({ url, features }) => {
     if (sameOrigin(url) && new URL(url).pathname.endsWith('/popout.html')) {
       const key = popoutKey(url);
-      const prev = popoutBounds(key.id, key.type, quiet);
+      const prev = OFFSCREEN ? undefined : popoutBounds(key.id, key.type, quiet);
       // Without memory on this computer (e.g. a workspace from another laptop),
       // use the position stored in the layout if it is on a connected monitor.
       const asked = featureBounds(features);
-      const fromLayout = asked && onScreen(asked) && !(quiet && screen.getDisplayMatching(asked).id === screen.getPrimaryDisplay().id) ? asked : undefined;
+      const fromLayout = !OFFSCREEN && asked && onScreen(asked) && !(quiet && screen.getDisplayMatching(asked).id === screen.getPrimaryDisplay().id) ? asked : undefined;
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
           ...windowChrome(), title: 'HuskyLog', width: 900, height: 600, ...placement(900, 600, 60),
           ...(prev?.bounds ?? fromLayout ?? {}),
           ...(quiet ? { focusable: false } : {}),
+          ...(OFFSCREEN ? { skipTaskbar: true } : {}),
           webPreferences: { backgroundThrottling: false },
         },
       };
@@ -160,7 +180,7 @@ function createMainWindow(): BrowserWindow {
   });
   win.webContents.on('did-create-window', (child, { url }) => {
     const key = popoutKey(url);
-    const prev = popoutBounds(key.id, key.type, quiet);
+    const prev = OFFSCREEN ? undefined : popoutBounds(key.id, key.type, quiet);
     if (prev) child.setBounds(prev.bounds); // see createMainWindow
     trackPopout(child, key.id, key.type, prev?.bounds);
     if (prev?.maximized) child.maximize();

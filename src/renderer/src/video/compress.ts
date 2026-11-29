@@ -153,9 +153,9 @@ export async function compressVideo(id: string, o: CompressOptions, onProgress: 
   const original = v.original ?? { name: v.path.replace(/^.*[\\/]/, ''), size: v.size, path: v.path };
   await replaceVideoFile(id, file, { adjust: undefined, original });
   useSync.setState((s) => (s.markers[id] ? { markers: { ...s.markers, [id]: s.markers[id]!.map((m) => ({ ...m, t: m.t - res.tCut })) } } : s));
-  // The trim is in the old file's time too: move it the same way (this also re-solves).
-  const own2 = trimOf(id);
-  useSync.getState().setOptions(id, own2 ? { trim: [own2[0] - res.tCut, own2[1] - res.tCut] } : {});
+  // A clip placed by hand moves the same way (master = local + offset); this also re-solves.
+  const off = useSync.getState().options[id]?.offset;
+  useSync.getState().setOptions(id, off !== undefined ? { offset: off + res.tCut } : {});
   useApp.setState((s) => ({ files: [...s.files.filter((f) => f.path !== file.path), file] }));
   return { path: target, before: v.size, after };
 }
