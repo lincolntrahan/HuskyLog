@@ -4,10 +4,11 @@ import { mediaSource, useMedia } from '../data/media';
 import { masterToLocal } from '../data/sync';
 import { useTimeline } from '../data/timeline';
 import { drawOverlays } from '../overlay/draw';
+import { renderPipImages } from '../overlay/pip';
 import { useOverlays } from '../overlay/model';
 import { H264Sink } from '../video/h264';
 import { encodeAac } from '../video/aac';
-import { exportSource, isShown, setExporting } from './registry';
+import { exportSource, isShown, setExporting, sourceAspect } from './registry';
 import { startExportReaders, stopExportReaders } from './videoDraw';
 
 /**
@@ -34,10 +35,7 @@ export const GIF_MAX_SECONDS = 10;
 export const GIF_MAX_WIDTH = 800;
 const BG = '#0d1014';
 
-const aspectOf = (id: string) => {
-  const el = exportSource(id)?.content();
-  return el && el.clientWidth && el.clientHeight ? el.clientWidth / el.clientHeight : 16 / 9;
-};
+const aspectOf = (id: string) => sourceAspect(id);
 
 function gridLayout(ids: string[], W: number, H: number, gap: number): Placement[] {
   const n = ids.length;
@@ -111,7 +109,9 @@ export async function renderComposite(ctx: Ctx, placements: Placement[], t: numb
     await src.draw(ctx, t, p.w, p.h);
     if (timing) timing.draw[p.id] = (timing.draw[p.id] ?? 0) + performance.now() - d0;
     const items = useOverlays.getState().byWindow[p.id] ?? [];
-    if (items.length) drawOverlays(ctx as unknown as CanvasRenderingContext2D, p.w, p.h, items, t);
+    // Picture-in-pictures: their windows drawn at exactly this time, then placed with the other overlays.
+    const pips = items.some((it) => it.kind === 'pip') ? await renderPipImages(items, t, p.w, p.h) : undefined;
+    if (items.length) drawOverlays(ctx as unknown as CanvasRenderingContext2D, p.w, p.h, items, t, pips);
     ctx.restore();
   }
 }
@@ -131,7 +131,9 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
   const saved = { t: tl.t, playing: tl.playing };
   tl.setPlaying(false);
   setExporting(true);
-  startExportReaders(placements.map((p) => exportSource(p.id)?.videoStream?.()).filter((s): s is string => !!s), o.t0, o.t1);
+  // Video windows shown directly or inside a picture-in-picture each get a sequential reader.
+  const shownIds = placements.flatMap((p) => [p.id, ...(useOverlays.getState().byWindow[p.id] ?? []).filter((it) => it.kind === 'pip' && it.source).map((it) => it.source!)]);
+  startExportReaders(shownIds.map((id) => exportSource(id)?.videoStream?.()).filter((s): s is string => !!s), o.t0, o.t1);
   const started = performance.now();
   const timing: ExportTiming = { render: 0, encode: 0, draw: {} };
   const eta = (i: number) => (i > 2 ? ((performance.now() - started) / 1000 / i) * (frames - i) : null);
@@ -209,3 +211,6 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
     s.setPlaying(saved.playing);
   }
 }
+
+// Test hook: render composites directly (scripts/e2e-pip-sync.mjs).
+(window.__hl as Record<string, unknown>)['exporter'] = { renderComposite, computeLayout };

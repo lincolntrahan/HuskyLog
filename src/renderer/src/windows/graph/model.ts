@@ -18,7 +18,12 @@ export interface SeriesCfg {
 export interface GraphCfg {
   series: SeriesCfg[];
   modeBands: boolean;
+  /** Rolling window that follows the playhead: seconds shown before and after it (null: free zoom). */
+  follow?: { before: number; after: number } | null;
 }
+
+/** Rolling-window choices in the graph bar (± seconds). */
+export const FOLLOW_SPANS = [2, 5, 10, 30, 60];
 
 export const DEFAULT_GRAPH: GraphCfg = { series: [], modeBands: true };
 

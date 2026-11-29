@@ -19,6 +19,9 @@ export interface SyncStreamInput {
   offsetOnly?: boolean;
   /** Extra seconds added to b after solving (± frame / ± ms buttons). */
   nudge?: number;
+  /** Placed by hand (dragged on the Sync tab): master = local + offset, used
+   *  when no align point ties the stream to the others. */
+  offset?: number;
 }
 export interface SyncInput { reference: string; streams: SyncStreamInput[] }
 
@@ -32,6 +35,8 @@ export interface StreamSolution {
   driftPpm: number;
   residuals: Residual[];
   warning?: string;
+  /** Placed by hand (no align points tie it to the others). */
+  manual?: boolean;
 }
 export interface SyncSolution {
   streams: Record<string, StreamSolution>;
@@ -111,7 +116,9 @@ export function solve(input: SyncInput): SyncSolution {
   for (const s of input.streams) {
     const ss = sol[s.id];
     if (!ss) {
-      sol[s.id] = { id: s.id, status: 'unsynced', a: 1, b: 0, usedDrift: false, driftPpm: 0, residuals: [] };
+      sol[s.id] = s.offset !== undefined && Number.isFinite(s.offset)
+        ? { id: s.id, status: 'synced', a: 1, b: s.offset + (s.nudge ?? 0), usedDrift: false, driftPpm: 0, residuals: [], manual: true }
+        : { id: s.id, status: 'unsynced', a: 1, b: 0, usedDrift: false, driftPpm: 0, residuals: [] };
       continue;
     }
     if (ss.status === 'synced') {

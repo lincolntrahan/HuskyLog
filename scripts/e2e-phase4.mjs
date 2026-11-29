@@ -20,7 +20,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const app = await electron.launch({
   ...(exe ? { executablePath: exe, args: [] } : { args: [root] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' },
 });
 try {
   const main = await app.firstWindow();
@@ -51,7 +51,7 @@ try {
   check('lanes for log and video; audio waveform decoded', (await main.$$('.lane')).length === 2);
   for (const name of ['Prop start', 'Wave']) {
     await main.fill('input[aria-label="New event name"]', name);
-    await main.click('button:has-text("Add event")');
+    await main.click('.sync-bar button:has-text("Add")');
   }
   const ev = await main.evaluate(() => Object.fromEntries(window.__hl.syncStore.getState().events.map((e) => [e.name, e.id])));
   const S = (fn, ...a) => main.evaluate(([f, args]) => window.__hl.sync[f](...args), [fn, a]);
@@ -106,7 +106,6 @@ try {
   check('mapping error at both events < 1 frame', Math.abs(e1) < FRAME * 1000 && Math.abs(e2) < FRAME * 1000, `${e1.toFixed(1)} ms, ${e2.toFixed(1)} ms`);
   check('residuals listed', /Prop start: -?\d+\.\d ms/.test((await main.textContent('.sync-results')) ?? ''));
   await main.click('.lane:nth-child(1) .lane-head');
-  await main.click('.seg button:has-text("Aligned")');
   await sleep(500);
   await main.screenshot({ path: join(shots, 'p4-sync.png') });
 

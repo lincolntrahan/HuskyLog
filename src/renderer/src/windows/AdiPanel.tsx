@@ -67,6 +67,7 @@ export function AdiPanel({ api, params }: IDockviewPanelProps<{ adi?: AdiCfg; ov
     const unreg = registerExportSource({
       id: api.id, type: 'adi', title: api.title ?? 'Horizon', content: () => boxRef.current,
       draw: async (c, t, w, h) => { drawAdi(c as CanvasRenderingContext2D, w, h, stateAt(t)); },
+      live: (c, w, h) => { drawAdi(c as CanvasRenderingContext2D, w, h, stateAt(useTimeline.getState().t)); return true; },
     });
     return () => { unsub(); ro.disconnect(); unreg(); };
   }, [ch, cfg, log?.summary, api.id]);

@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (n, ok, d = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? '  ' + d : ''}`); if (!ok) failed++; };
 const exe = process.env.HUSKYLOG_EXE;
-const app = await electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [root] }), env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
+const app = await electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [root] }), env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
 try {
   const main = await app.firstWindow();
   main.on('pageerror', (e) => console.log('  [pageerror]', String(e).slice(0, 300)));
@@ -30,6 +30,9 @@ try {
   // ================= Sync tab =================
   await main.click('button[role=tab]:has-text("Sync")');
   await main.waitForSelector('.lane >> nth=1');
+  // One shared timeline: zoom it to the video clip so the drag stays on the clip.
+  await main.evaluate((id) => { const s = window.__hl.sync, d = s.disp(id), v = window.__hl.media.getState().videos[id].video; s.setView([d.a * v.startS + d.b, d.a * v.endS + d.b]); }, ids.vid);
+  await sleep(300);
   const vidLane = await (await main.$('.lane:nth-child(2) .lane-canvas')).boundingBox();
   // Drag across the video lane: the cursor follows the mouse the whole way.
   const seen = [];

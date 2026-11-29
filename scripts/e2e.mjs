@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (k, v) => { results[k] = v; console.log(k.padEnd(34), typeof v === 'object' ? JSON.stringify(v) : v); };
 
 const exe = process.env.HUSKYLOG_EXE; // test a packaged build instead of out/
-const app = await electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [root] }), env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
+const app = await electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [root] }), env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
 try {
   const main = await app.firstWindow();
   main.on('console', (m) => { if (m.type() === 'error') console.log('  [renderer error]', m.text().slice(0, 300)); });

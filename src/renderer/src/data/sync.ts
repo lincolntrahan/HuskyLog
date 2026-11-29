@@ -12,7 +12,9 @@ export interface SyncEvent { id: string; name: string; color: string }
 export interface StreamOptions {
   offsetOnly?: boolean;
   nudge?: number;
-  /** Kept range of the stream (its own time, seconds); outside it is left out everywhere. */
+  /** Placed by hand (dragged on the Sync tab): master = local + offset. Align points override it. */
+  offset?: number;
+  /** Old per-stream trim (its own time). Read from older workspaces only: the trim is now one master range. */
   trim?: [number, number];
 }
 
@@ -23,6 +25,8 @@ interface SyncState {
   markers: Record<string, { eventId: string; t: number }[]>;
   options: Record<string, StreamOptions>;
   reference: string | null;
+  /** Kept part of the session in master time (one trim for every stream), or null. */
+  trim: [number, number] | null;
   solution: SyncSolution;
   addEvent: (name: string) => string;
   renameEvent: (id: string, name: string) => void;
@@ -31,6 +35,7 @@ interface SyncState {
   removeMarker: (stream: string, eventId: string) => void;
   setOptions: (stream: string, o: StreamOptions) => void;
   setReference: (stream: string) => void;
+  setTrim: (r: [number, number] | null) => void;
   /** Drops a removed stream's markers and options. */
   forgetStream: (stream: string) => void;
 }
@@ -64,6 +69,7 @@ export const useSync = create<SyncState>((set, get) => {
     markers: {},
     options: {},
     reference: null,
+    trim: null,
     solution: { streams: {}, eventTimes: {} },
     addEvent: (name) => {
       const id = `ev${nextEvent++}`;
@@ -82,6 +88,7 @@ export const useSync = create<SyncState>((set, get) => {
     removeMarker: (stream, eventId) => update({ markers: { ...get().markers, [stream]: (get().markers[stream] ?? []).filter((m) => m.eventId !== eventId) } }),
     setOptions: (stream, o) => update({ options: { ...get().options, [stream]: { ...get().options[stream], ...o } } }),
     setReference: (stream) => update({ reference: stream }),
+    setTrim: (r) => set({ trim: r ? [Math.min(r[0], r[1]), Math.max(r[0], r[1])] : null }),
     forgetStream: (stream) => {
       const { [stream]: _m, ...markers } = get().markers;
       const { [stream]: _o, ...options } = get().options;
@@ -104,13 +111,43 @@ export const localToMaster = (id: string, t: number) => { const s = streamSoluti
 export const masterToLocal = (id: string, t: number) => { const s = streamSolution(id); return s ? toLocal(s, t) : t; };
 
 /** Restores saved sync state (workspace) and keeps new event ids unique. */
-export function restoreSync(s: { events: SyncEvent[]; markers: Record<string, { eventId: string; t: number }[]>; options: Record<string, StreamOptions>; reference: string | null }): void {
+export function restoreSync(s: { events: SyncEvent[]; markers: Record<string, { eventId: string; t: number }[]>; options: Record<string, StreamOptions>; reference: string | null; trim?: [number, number] | null }): void {
   for (const e of s.events) { const k = /^ev(\d+)$/.exec(e.id); if (k) nextEvent = Math.max(nextEvent, Number(k[1]) + 1); }
-  const next = { events: s.events, markers: s.markers, options: s.options, reference: s.reference };
-  useSync.setState({ ...next, solution: resolve(next) });
+  // Older workspaces trimmed each stream on its own: keep the part every trim keeps, in master time.
+  const options: Record<string, StreamOptions> = {};
+  const old: [string, [number, number]][] = [];
+  for (const [id, o] of Object.entries(s.options ?? {})) {
+    const { trim, ...rest } = o;
+    options[id] = rest;
+    if (trim) old.push([id, trim]);
+  }
+  const next = { events: s.events, markers: s.markers, options, reference: s.reference };
+  const solution = resolve(next);
+  let trim = s.trim ?? null;
+  if (!trim && old.length) {
+    let a = -Infinity, b = Infinity;
+    for (const [id, [t0, t1]] of old) {
+      const ss = solution.streams[id];
+      if (!ss || ss.status === 'unsynced') continue;
+      a = Math.max(a, toMaster(ss, t0)); b = Math.min(b, toMaster(ss, t1));
+    }
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) trim = [a, b];
+  }
+  useSync.setState({ ...next, trim, solution });
 }
 
-/** A stream's trim (its own time), or null when untrimmed. */
-export const trimOf = (id: string): [number, number] | null => useSync.getState().options[id]?.trim ?? null;
+/** True when every stream is lined up (by align points or by hand): trimming needs that. */
+export function allAligned(): boolean {
+  const st = useSync.getState().solution.streams;
+  const ids = allStreams().map((x) => x.id);
+  return ids.length > 0 && ids.every((id) => !!st[id] && st[id]!.status !== 'unsynced');
+}
+/** The session trim mapped into a stream's own time, or null (no trim, or the stream isn't lined up). */
+export function trimOf(id: string): [number, number] | null {
+  const { trim, solution } = useSync.getState();
+  const s = solution.streams[id];
+  if (!trim || !s || s.status === 'unsynced') return null;
+  return [toLocal(s, trim[0]), toLocal(s, trim[1])];
+}
 /** True when stream-local time t is inside the stream's trim (or there is none). */
 export const inTrim = (id: string, local: number): boolean => { const r = trimOf(id); return !r || (local >= r[0] - 1e-9 && local <= r[1] + 1e-9); };

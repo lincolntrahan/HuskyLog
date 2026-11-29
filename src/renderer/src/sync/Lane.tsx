@@ -27,9 +27,19 @@ export interface LaneProps {
   onMarkerDrag: (eventId: string, t: number) => void;
   onView: (v: [number, number]) => void;
   onSelect: () => void;
+  /** The clip's extent (lane time): drawn as a bar along the top that drags the clip. */
+  clip?: [number, number];
+  clipLabel?: string;
+  clipColor?: string;
+  /** Why the clip can't be dragged (reference, lined up by align points), or null. */
+  clipLock?: string | null;
+  /** Clip bar dragged: dt in lane time since the drag started. */
+  onClipDrag?: (phase: 'start' | 'move' | 'end', dt: number) => void;
 }
 
 const H = 86;
+/** Height of the clip bar strip above the plot. */
+export const STRIP = 16;
 
 /** One stream's lane: a signal or audio waveform, markers, cursor, zoom/pan. */
 export function Lane(p: LaneProps) {
@@ -42,14 +52,36 @@ export function Lane(p: LaneProps) {
     const dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth;
     if (!w) return;
-    c.width = Math.round(w * dpr); c.height = Math.round(H * dpr);
+    c.width = Math.round(w * dpr); c.height = Math.round((H + STRIP) * dpr);
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, H);
-    ctx.fillStyle = p.selected ? '#18222e' : '#141a21';
-    ctx.fillRect(0, 0, w, H);
+    ctx.clearRect(0, 0, w, H + STRIP);
+    ctx.fillStyle = '#0f1318';
+    ctx.fillRect(0, 0, w, STRIP);
     const [v0, v1] = p.view;
     const X = (t: number) => ((t - v0) / (v1 - v0)) * w;
+    // Clip bar: where the clip sits on the shared timeline (drag it to line it up).
+    if (p.clip) {
+      const xa = Math.max(-4, X(p.clip[0])), xb = Math.min(w + 4, X(p.clip[1]));
+      if (xb > xa) {
+        ctx.fillStyle = p.clipLock ? '#2a3442' : (p.clipColor ?? '#2f6fb3');
+        ctx.beginPath(); ctx.roundRect(xa, 2, xb - xa, STRIP - 4, 3); ctx.fill();
+        ctx.save(); ctx.beginPath(); ctx.rect(xa, 0, xb - xa, STRIP); ctx.clip();
+        ctx.fillStyle = p.clipLock ? '#9aa5b3' : '#ffffff'; ctx.font = '10px Segoe UI'; ctx.textBaseline = 'middle';
+        ctx.fillText(`${p.clipLock ? '🔒 ' : '⇔ '}${p.clipLabel ?? ''}`, Math.max(xa, 0) + 5, STRIP / 2 + 0.5);
+        ctx.restore();
+      }
+    }
+    ctx.translate(0, STRIP);
+    ctx.fillStyle = p.selected ? '#18222e' : '#141a21';
+    ctx.fillRect(0, 0, w, H);
+    // Outside the clip there is no data: darker.
+    if (p.clip) {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      const xa = X(p.clip[0]), xb = X(p.clip[1]);
+      if (xa > 0) ctx.fillRect(0, 0, Math.min(w, xa), H - 14);
+      if (xb < w) ctx.fillRect(Math.max(0, xb), 0, w - Math.max(0, xb), H - 14);
+    }
     const plotTop = 14, plotH = H - 30;
 
     // Time ticks.
@@ -151,14 +183,25 @@ export function Lane(p: LaneProps) {
   useEffect(() => {
     const c = ref.current!;
     const tOf = (x: number) => { const [a, b] = props.current.view; return a + (x / c.clientWidth) * (b - a); };
-    let mode: null | { kind: 'marker'; eventId: string } | { kind: 'pan'; x: number; view: [number, number] } | { kind: 'scrub' } = null;
+    let mode: null | { kind: 'marker'; eventId: string } | { kind: 'pan'; x: number; view: [number, number] } | { kind: 'scrub' } | { kind: 'clip'; x: number; span: number } = null;
     const onDown = (e: MouseEvent) => {
       props.current.onSelect();
       const x = e.offsetX;
       if (e.button === 1 || e.altKey) { mode = { kind: 'pan', x: e.clientX, view: props.current.view }; e.preventDefault(); return; }
       const [a, b] = props.current.view;
+      if (e.offsetY < STRIP) {
+        // The clip bar: drag the whole clip along the timeline (unless it's locked).
+        const cl = props.current.clip;
+        const onBar = cl && x >= ((cl[0] - a) / (b - a)) * c.clientWidth - 4 && x <= ((cl[1] - a) / (b - a)) * c.clientWidth + 4;
+        if (onBar && !props.current.clipLock && props.current.onClipDrag) {
+          mode = { kind: 'clip', x: e.clientX, span: b - a };
+          props.current.onClipDrag('start', 0);
+        }
+        e.preventDefault();
+        return;
+      }
       const near = props.current.markers.find((m) => Math.abs(((m.t - a) / (b - a)) * c.clientWidth - x) < 6);
-      if (near && e.offsetY < 26) { mode = { kind: 'marker', eventId: near.eventId }; return; }
+      if (near && e.offsetY < STRIP + 26) { mode = { kind: 'marker', eventId: near.eventId }; return; }
       mode = { kind: 'scrub' };
       props.current.onScrub?.(true);
       props.current.onCursor(tOf(x));
@@ -167,6 +210,7 @@ export function Lane(p: LaneProps) {
     const onMove = (e: MouseEvent) => {
       if (!mode) return;
       const r = c.getBoundingClientRect();
+      if (mode.kind === 'clip') { props.current.onClipDrag?.('move', ((e.clientX - mode.x) / c.clientWidth) * mode.span); return; }
       if (mode.kind === 'marker') props.current.onMarkerDrag(mode.eventId, tOf(e.clientX - r.left));
       if (mode.kind === 'scrub') props.current.onCursor(tOf(Math.max(0, Math.min(c.clientWidth, e.clientX - r.left))));
       if (mode.kind === 'pan') {
@@ -175,8 +219,9 @@ export function Lane(p: LaneProps) {
         props.current.onView([a - dt, b - dt]);
       }
     };
-    const onUp = () => {
+    const onUp = (e: MouseEvent) => {
       if (mode?.kind === 'scrub') props.current.onScrub?.(false);
+      if (mode?.kind === 'clip') props.current.onClipDrag?.('end', ((e.clientX - mode.x) / c.clientWidth) * mode.span);
       mode = null;
     };
     const onWheel = (e: WheelEvent) => {
@@ -199,5 +244,13 @@ export function Lane(p: LaneProps) {
     };
   }, []);
 
-  return <canvas ref={ref} className="lane-canvas" style={{ width: '100%', height: H }} />;
+  // Hover hint on the clip bar (why it's locked, or that it drags).
+  const onHover = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const el = e.currentTarget;
+    const top = e.nativeEvent.offsetY < STRIP;
+    el.style.cursor = top ? (p.clipLock ? 'not-allowed' : p.clip ? 'grab' : 'default') : '';
+    const tip = top ? (p.clipLock ?? 'Drag to slide this clip along the timeline') : '';
+    if (el.title !== tip) el.title = tip;
+  };
+  return <canvas ref={ref} className="lane-canvas" style={{ width: '100%', height: H + STRIP }} onMouseMove={onHover} />;
 }

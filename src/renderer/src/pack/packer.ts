@@ -159,8 +159,8 @@ export async function packAndGo(out: string, mode: VideoMode, includeMaps: boole
     s.file = { name: fileName(mp4Name), size: mp4.fileSize, rel: mp4Name };
     // The new file starts tCut later: move this video's markers so sync stays exact.
     markers[s.id] = (markers[s.id] ?? []).map((m) => ({ ...m, t: m.t - tCut }));
-    const tr = options[s.id]?.trim;
-    if (tr) options[s.id] = { ...options[s.id], trim: [tr[0] - tCut, tr[1] - tCut] };
+    const off = options[s.id]?.offset;
+    if (off !== undefined) options[s.id] = { ...options[s.id], offset: off + tCut };
   }
   ws.sync = { ...ws.sync, markers, options };
   const areas = includeMaps ? await areasForFlights(await window.huskylog.mapAreas()) : [];

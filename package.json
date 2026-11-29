@@ -33,7 +33,8 @@
     "e2e:features2": "node scripts/e2e-features2.mjs",
     "e2e:sticks": "node scripts/e2e-sticks.mjs",
     "e2e:ux3": "node scripts/e2e-ux3.mjs",
-    "e2e:presets": "node scripts/e2e-presets.mjs"
+    "e2e:presets": "node scripts/e2e-presets.mjs",
+    "e2e:pip": "node scripts/e2e-pip-sync.mjs"
   },
   "devDependencies": {
     "@cesium/core": "^0.1.1",

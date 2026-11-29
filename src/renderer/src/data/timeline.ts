@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useLogs } from './logs';
 import { useMedia } from './media';
-import { localToMaster, isSynced, trimOf } from './sync';
+import { localToMaster, isSynced, trimOf, useSync } from './sync';
 
 /**
  * Master timeline (DESIGN §6). Phase 1: master time = the first log's TimeUS
@@ -62,7 +62,11 @@ export function fullDomain(): [number, number] {
     a = Math.min(a, localToMaster(v.id, r[0]));
     b = Math.max(b, localToMaster(v.id, r[1]));
   }
-  return Number.isFinite(a) ? [a, b] : [0, 1];
+  if (!Number.isFinite(a)) return [0, 1];
+  // The session trim (Sync tab) bounds everything.
+  const tr = useSync.getState().trim;
+  if (tr) { a = Math.max(a, tr[0]); b = Math.min(b, tr[1]); }
+  return b > a ? [a, b] : [tr?.[0] ?? a, tr?.[1] ?? b];
 }
 
 /** Drives playback with requestAnimationFrame. Call once at app start. */

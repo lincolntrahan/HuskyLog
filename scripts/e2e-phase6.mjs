@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const launch = (extraEnv = {}, extraArgs = []) => electron.launch({
   ...(exe ? { executablePath: exe, args: extraArgs } : { args: [root, ...extraArgs] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary', ...extraEnv },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen', ...extraEnv },
 });
 const fmtMB = (n) => `${(n / 1e6).toFixed(2)} MB`;
 const masterToVideo = (snap, t) => { const s = snap.sol[snap.vids[0].id]; return (t - s.b) / s.a; };

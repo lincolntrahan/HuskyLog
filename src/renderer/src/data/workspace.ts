@@ -52,7 +52,7 @@ export function captureWorkspace(): Workspace {
   return {
     format: WORKSPACE_FORMAT, version: WORKSPACE_VERSION, app: '', saved: '',
     streams,
-    sync: { events: sync.events, markers: sync.markers, options: sync.options, reference: sync.reference },
+    sync: { events: sync.events, markers: sync.markers, options: sync.options, reference: sync.reference, trim: sync.trim },
     layout: dock()?.toJSON() ?? null,
     expressions: useExpressions.getState().named,
     cameras: useApp.getState().cameras,

@@ -13,7 +13,7 @@ const truth = JSON.parse(readFileSync(vidPath.replace('.mp4', '.truth.json'), 'u
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
-const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
+const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
 
 try {
   const main = await app.firstWindow();
@@ -80,7 +80,7 @@ try {
   await main.evaluate((vid) => { window.__hl.sync.setSelected(vid); window.__hl.sync.setCursor(vid, 30); }, ids.vid);
   await sleep(300);
   const groups = await main.$$eval('.sync-tools .tool-title', (els) => els.map((e) => e.textContent));
-  check('Sync controls are grouped (Move, Marker, Trim)', ['Move', 'Marker', 'Trim'].every((g) => groups.includes(g)), groups.join(' · '));
+  check('Sync controls are grouped (Move, Marker, Trim all)', ['Move', 'Marker', 'Trim all'].every((g) => groups.includes(g)), groups.join(' · '));
   const cur = () => main.evaluate((id) => window.__hl.sync.getCursors()[id], ids.vid);
   const frameOf = (t) => main.evaluate(([id, t]) => window.__hl.mediaSource(id).indexAt(t), [ids.vid, t]);
   const c0 = await cur(); const f0 = await frameOf(c0);
@@ -98,27 +98,21 @@ try {
   await main.click('.sync-tools button[aria-label="Forward 10 samples"]'); await sleep(200);
   const lc2 = await main.evaluate((id) => window.__hl.sync.getCursors()[id], ids.log);
   check('Sync log lane: steps by samples', labels.includes('+1smp') && lc1 > 400 && lc1 - 400 < 0.5 && lc2 > lc1 && (lc2 - lc1) / (lc1 - 400) > 5, `400 → ${lc1.toFixed(4)} → ${lc2.toFixed(4)}`);
-  // Trim the video to local 20…60 s with the buttons, and the log to 330…420 s.
+  // One trim for every clip (master time): start at the video's local 20 s, end at the log's 420 s.
+  const TR0 = truth.B + 20 * truth.A, TR1 = 420;
   await main.evaluate((vid) => { window.__hl.sync.setSelected(vid); window.__hl.sync.setCursor(vid, 20); }, ids.vid);
   await sleep(200);
   await main.click('button[aria-label="Trim start here"]');
-  await main.evaluate((vid) => window.__hl.sync.setCursor(vid, 60), ids.vid);
+  await main.evaluate(([log, t]) => { window.__hl.sync.setSelected(log); window.__hl.sync.setCursor(log, t); }, [ids.log, TR1]);
   await sleep(200);
   await main.click('button[aria-label="Trim end here"]');
-  const vt = await main.evaluate((id) => window.__hl.syncStore.getState().options[id]?.trim, ids.vid);
-  const keeps = await main.textContent('.sync-tools .tool-group:has(.tool-title:text("Trim")) .muted');
-  check('trim start/end buttons set the kept range', vt && Math.abs(vt[0] - 20) < 1e-6 && Math.abs(vt[1] - 60) < 1e-6 && /keeps 0:20/.test(keeps), `${JSON.stringify(vt)} · "${keeps}"`);
-  await main.evaluate((log) => { window.__hl.sync.setSelected(log); window.__hl.sync.setCursor(log, 330); }, ids.log);
-  await sleep(200);
-  await main.click('button[aria-label="Trim start here"]');
-  await main.evaluate((log) => window.__hl.sync.setCursor(log, 420), ids.log);
-  await sleep(200);
-  await main.click('button[aria-label="Trim end here"]');
+  const tr = await main.evaluate(() => window.__hl.syncStore.getState().trim);
+  const keeps = await main.textContent('.sync-tools .tool-group:has(.tool-title:text("Trim all")) .muted');
+  check('trim buttons set one kept range for every clip', tr && Math.abs(tr[0] - TR0) < 1e-6 && Math.abs(tr[1] - TR1) < 1e-6 && /keeps/.test(keeps), `${JSON.stringify(tr)} · "${keeps}"`);
   await main.click('button[role=tab]:has-text("Review")');
   await sleep(500);
   const dom = await main.evaluate(() => window.__hl.timeDomain());
-  const vidA = truth.B + 20 * truth.A, vidB = truth.B + 60 * truth.A;
-  check('Review timeline spans only the kept parts', Math.abs(dom[0] - Math.min(330, vidA)) < 0.05 && Math.abs(dom[1] - Math.max(420, vidB)) < 0.05, `domain ${dom.map((x) => x.toFixed(2)).join(' → ')} (want ${Math.min(330, vidA).toFixed(2)} → ${Math.max(420, vidB).toFixed(2)})`);
+  check('Review timeline spans only the kept part', Math.abs(dom[0] - TR0) < 0.05 && Math.abs(dom[1] - TR1) < 0.05, `domain ${dom.map((x) => x.toFixed(2)).join(' → ')} (want ${TR0.toFixed(2)} → ${TR1})`);
   // Video: trimmed at local 10 s, normal at local 30 s.
   const at = async (local) => { await main.evaluate((t) => window.__hl.timeline.getState().setT(t), truth.B + local * truth.A); await sleep(500); return main.evaluate(() => window.__hl['video:video-0']?.overlay); };
   const ov10 = await at(10), ov30 = await at(30);
@@ -132,12 +126,12 @@ try {
     const item = h.overlays.getState().byWindow['video-0'].find((o) => o.id === 'ro');
     await new Promise((r) => setTimeout(r, 300));
     return { in: h.lineValue(item.lines[0], item, inT).text, out: h.lineValue(item.lines[0], item, outT).text };
-  }, [400, 320]);
+  }, [400, TR0 - 2.5]);
   const graphRange = await main.evaluate(() => window.__hl['graph:graph-0'].dataRange());
-  check('readouts show nothing outside the log trim', readout.in !== '–' && readout.out === '–', JSON.stringify(readout));
-  check('graph lines are clipped to the log trim', graphRange && graphRange[0] >= 330 - 1e-6 && graphRange[1] <= 420 + 1e-6, JSON.stringify(graphRange));
-  const saved = await main.evaluate((id) => window.__hl.workspace.captureWorkspace().sync.options[id]?.trim, ids.vid);
-  check('trims are saved with the workspace', saved && saved[0] === 20 && saved[1] === 60);
+  check('readouts show nothing outside the trim', readout.in !== '–' && readout.out === '–', JSON.stringify(readout));
+  check('graph lines are clipped to the trim', graphRange && graphRange[0] >= TR0 - 1e-6 && graphRange[1] <= TR1 + 1e-6, JSON.stringify(graphRange));
+  const saved = await main.evaluate(() => window.__hl.workspace.captureWorkspace().sync.trim);
+  check('the trim is saved with the workspace', saved && Math.abs(saved[0] - TR0) < 1e-9 && saved[1] === TR1, JSON.stringify(saved));
 
   // ---------------------------------------------------------------- widgets
   await main.evaluate(() => window.__hl.overlays.getState().setEditing('video-0'));
