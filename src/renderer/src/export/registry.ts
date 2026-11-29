@@ -9,8 +9,12 @@ export interface ExportSource {
   title: string;
   /** The element overlays are positioned in (also used for "as on screen"). */
   content(): HTMLElement | null;
-  /** Draws the window at master time t into (0, 0, w, h) of ctx. */
-  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, t: number, w: number, h: number): Promise<void>;
+  /** Draws the window at master time t into (0, 0, w, h) of ctx. `preview`: a quick
+   *  draft is fine (the 3D map doesn't wait long for tiles). */
+  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, t: number, w: number, h: number, opts?: DrawOpts): Promise<void>;
+  /** Shape (width / height) of the picture itself when it is letterboxed inside the
+   *  window (a video); export fits or fills views to this. Default: the window's shape. */
+  aspect?(): number | undefined;
   /** Video windows: the stream they show (export reads it sequentially). */
   videoStream?(): string | undefined;
   /**
@@ -20,6 +24,8 @@ export interface ExportSource {
    */
   live?(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, w: number, h: number): boolean;
 }
+
+export interface DrawOpts { preview?: boolean }
 
 /** True while an export runs: live Video windows stop decoding so frames aren't decoded twice. */
 let exporting = false;

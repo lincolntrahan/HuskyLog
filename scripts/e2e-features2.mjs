@@ -109,14 +109,14 @@ try {
   // Export applies the adjustment: a portrait picture pillarboxed in the 16:9 tile.
   const ex = join(out, 'adjusted.mp4');
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate((p) => window.__hl.export.set(p), { windows: ['video-0'], layout: 'grid', format: 'mp4', res: '720p', fps: 30, range: [WAVE - 5, WAVE - 4], audio: '' });
   await sleep(300);
   await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), ex);
-  await main.click('.modal.export button:has-text("Export…")');
+  await main.click('.export-tab button:has-text("Export…")');
   await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 120000 });
   const layout = await main.evaluate(() => window.__hl.export.layout());
-  await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   await add(main, ex);
   await main.waitForFunction((n) => window.__hl.media.getState().order.length > n && window.__hl.media.getState().videos[window.__hl.media.getState().order[n]].status === 'ready', 2, { timeout: 30000 });
   const exStats = await main.evaluate(async ([tile]) => {

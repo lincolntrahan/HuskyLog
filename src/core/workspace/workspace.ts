@@ -53,6 +53,8 @@ export interface Workspace {
   /** Offline map areas this session uses (ids in the map cache). */
   mapAreas: string[];
   ui: { t: number; range: [number, number] | null; speed: number; tab: string; crop?: [number, number] | null };
+  /** The Export tab's plan (views, range, speed zones, output settings). */
+  export?: Record<string, unknown> | null;
 }
 
 export class WorkspaceError extends Error {}
@@ -78,6 +80,7 @@ export function parseWorkspace(text: string): Workspace {
     cameras: w.cameras ?? {},
     mapAreas: w.mapAreas ?? [],
     ui: { t: w.ui?.t ?? 0, range: w.ui?.range ?? null, speed: w.ui?.speed ?? 1, tab: w.ui?.tab ?? 'review', crop: w.ui?.crop ?? null },
+    export: w.export ?? null,
   };
 }
 

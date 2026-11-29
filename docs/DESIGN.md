@@ -1487,3 +1487,65 @@ workspace):
   between frame times; a real MP4 export showing the inset.
 
 `e2e-phase4` and `e2e-ux3` were updated for the new Sync model.
+
+## Appendix Q. Export tab (2026-11-29)
+
+The export dialog became the 4th tab, **Export**. Review's "Export video…"
+button opens it.
+
+**Preview with views you arrange** (`export/ExportTab.tsx`, `export/plan.ts`):
+- The frame is drawn at the playhead, at the output's shape.
+- Every window in the export is a view: a box (0–1 of the frame) you drag and
+  resize with handles.
+  - Shift keeps the box's shape; arrows nudge it.
+  - Edges snap to the frame, its centre lines and the other views' edges
+    (Alt turns snapping off).
+- Views draw back to front. ▲/▼ restack them, and "Full frame" makes a
+  background.
+- Fit mode:
+  - **Fit** shows the whole picture, with bars if the shapes differ.
+  - **Fill** covers the box and crops the edges.
+  - A video's picture shape (`ExportSource.aspect()`) is used rather than the
+    window's, so a video view has no letterbox bars.
+- Overlays stay where they are relative to the picture (`renderComposite`
+  maps the window's stage onto the picture box).
+- Layout presets: As on screen (the Review layout as it was last seen),
+  Grid, Picture-in-picture.
+
+**Track** (`export/ExportTrack.tsx`): the master timeline with flight-mode
+bands.
+- The exported range has orange ends; drag them to trim. The start/end fields,
+  Selection, Whole and "Crop to range" also set it.
+- Drag across the range to make a **speed zone**, then choose 0.1×–8× or type
+  any speed. Zones can be moved and resized; ✕ (or Del) removes one.
+- A new zone replaces what it overlaps.
+- ▶ plays the export in the preview, its speeds included. The hidden Review
+  windows stop decoding meanwhile.
+- The bar shows output time / output length and the master time.
+- Wheel zooms, Alt-drag pans, and "Zoom to export" frames the range.
+
+**Time mapping** (`core/export/timemap.ts`): segments cover t0..t1, at speed 1
+between zones.
+- Output frame i shows master time `outToMaster(i / fps)`.
+- Slow motion repeats source frames (`FrameReader.frameAt` handles requests
+  that don't advance).
+- Audio is left out when any part plays at another speed.
+- A GIF longer than 10 s of output exports as MP4, as before.
+
+**Map renders queue up:** export, preview and picture-in-picture requests no
+longer replace each other. A hidden map renders the requested time.
+
+The plan (views, range, zones, output settings) is saved in the workspace
+(`export`).
+
+**Verified:** `scripts/e2e-export-tab.mjs` (16 checks) covers:
+- the tab, and the preview laid out as on screen;
+- dragging with snapping, Shift-resize, Fit vs Fill, restacking;
+- trimming with the handle;
+- making a zone by dragging, 0.25×, 4×, removing a zone;
+- output length and audio turned off;
+- preview playback;
+- a slow-motion MP4 whose flash lands on exactly the expected output frame;
+- saving with the workspace; "Done" returning to Review.
+
+Phase 7 and the other scripts that export were moved to the tab.

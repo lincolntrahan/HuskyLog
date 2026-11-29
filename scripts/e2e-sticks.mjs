@@ -122,13 +122,13 @@ try {
   // Export: the overlay is drawn into the video (same code as on screen).
   const mp4 = join(out, 'sticks.mp4');
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate((p) => window.__hl.export.set(p), { windows: ['video-0'], layout: 'grid', format: 'mp4', res: '720p', fps: 30, range: [pick.t - 0.5, pick.t + 0.5], audio: '' });
   await sleep(300);
   await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), mp4);
-  await main.click('.modal.export button:has-text("Export…")');
+  await main.click('.export-tab button:has-text("Export…")');
   await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 120000 });
-  await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   const f = await main.evaluate((x) => window.huskylog.e2eRegister(x), mp4);
   await main.evaluate((file) => window.dispatchEvent(new CustomEvent('hl-e2e-add', { detail: file })), f);
   await main.waitForFunction(() => window.__hl.media.getState().order.length > 1 && window.__hl.media.getState().videos[window.__hl.media.getState().order[1]].status === 'ready', null, { timeout: 30000 });

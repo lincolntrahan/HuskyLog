@@ -60,14 +60,14 @@ try {
   // Export 4 s around the flash with the PCM audio.
   const mp4 = join(out, 'pcm.mp4');
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate((p) => window.__hl.export.set(p), { windows: ['video-0'], layout: 'grid', format: 'mp4', res: '720p', fps: 30, range: [WAVE - 2, WAVE + 2], audio: ids.vid });
   await sleep(300);
   await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), mp4);
-  await main.click('.modal.export button:has-text("Export…")');
+  await main.click('.export-tab button:has-text("Export…")');
   await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 120000 });
   const exErr = await main.evaluate(() => window.__hl.export.getError());
-  await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   await add(main, mp4);
   await main.waitForFunction(() => { const m = window.__hl.media.getState(); return m.order.length > 1 && m.videos[m.order[1]].status !== 'loading'; }, null, { timeout: 30000 });
   const exId = await main.evaluate(() => window.__hl.media.getState().order[1]);
@@ -188,11 +188,11 @@ try {
   check('crop stats table (mean, min, max)', c2.stats && /Crop/.test(c2.statsHead), c2.statsHead);
   // Export dialogs: "Crop to range" ticked, range = crop.
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
-  const ev = await main.evaluate(() => ({ chk: document.querySelector('.modal.export input[aria-label="Crop to range"]')?.checked ?? null, a: document.querySelector('input[aria-label="Export start"]').value, b: document.querySelector('input[aria-label="Export end"]').value }));
-  await main.click('.modal.export input[aria-label="Crop to range"]');
+  await main.waitForSelector('.export-tab');
+  const ev = await main.evaluate(() => ({ chk: document.querySelector('.export-tab input[aria-label="Crop to range"]')?.checked ?? null, a: document.querySelector('input[aria-label="Export start"]').value, b: document.querySelector('input[aria-label="Export end"]').value }));
+  await main.click('.export-tab input[aria-label="Crop to range"]');
   const ev2 = await main.evaluate(() => ({ a: document.querySelector('input[aria-label="Export start"]').value }));
-  await main.click('.modal.export button:has-text("Close"), .modal.export button:has-text("Cancel")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   const fmt = (t) => { const m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(3).padStart(6, '0')}`; };
   check('video export: "Crop to range" sets the export range', ev.chk === true && ev.a === fmt(c2.crop[0]) && ev.b === fmt(c2.crop[1]) && ev2.a !== ev.a, `${ev.a} → ${ev.b}, unticked start ${ev2.a}`);
   await main.click('button:has-text("Export CSV…")');

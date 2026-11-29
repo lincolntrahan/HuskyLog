@@ -30,20 +30,20 @@ const app = await electron.launch({
 /** Opens the export dialog, applies options, exports to `file`; returns the result. */
 async function doExport(main, set, file, { cancelAfter } = {}) {
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate((p) => window.__hl.export.set(p), set);
   await sleep(300);
   await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), file);
   const t0 = Date.now();
-  await main.click('.modal.export button:has-text("Export…")');
+  await main.click('.export-tab button:has-text("Export…")');
   if (cancelAfter) {
     await main.waitForFunction((n) => (window.__hl.export.getProgress()?.frame ?? 0) >= n, cancelAfter, { timeout: 60000 });
-    await main.click('.modal.export button:has-text("Cancel")');
+    await main.click('.export-tab button:has-text("Cancel")');
   }
   await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 900000 });
   const r = await main.evaluate(() => ({ result: window.__hl.export.getResult(), error: window.__hl.export.getError(), layout: window.__hl.export.layout(), opts: window.__hl.export.getOptions() }));
   r.seconds = (Date.now() - t0) / 1000;
-  await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   return r;
 }
 
@@ -97,14 +97,14 @@ try {
 
   // ---- The done-when export: 60 s, 1080p30, video (with HUD + readout overlays) + graph, audio ----
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
-  const listed = await main.$$eval('.modal.export input[aria-label^="Export "]', (els) => els.map((e) => e.getAttribute('aria-label')));
-  check('export dialog lists the exportable windows', listed.length >= 4 && listed.some((l) => /video-0/.test(l)) && listed.some((l) => /graph-0/.test(l)) && listed.some((l) => /map3d-0/.test(l)), listed.join(' | '));
+  await main.waitForSelector('.export-tab');
+  const listed = await main.$$eval('.export-tab input[aria-label^="Export "]', (els) => els.map((e) => e.getAttribute('aria-label')));
+  check('Export tab lists the exportable windows', listed.length >= 4 && listed.some((l) => /video-0/.test(l)) && listed.some((l) => /graph-0/.test(l)) && listed.some((l) => /map3d-0/.test(l)), listed.join(' | '));
   await sleep(800);
-  const prevOk = await main.$eval('.ex-preview canvas', (c) => { const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return c.width > 0 && s / (d.length / 4) > 10; });
-  check('dialog shows a live preview of the composite', prevOk);
+  const prevOk = await main.$eval('.export-tab canvas[aria-label="Export preview"]', (c) => { const g = c.getContext('2d'); const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return c.width > 0 && s / (d.length / 4) > 10; });
+  check('Export tab shows a live preview of the composite', prevOk);
   await main.screenshot({ path: join(shots, 'p7-dialog.png') });
-  await main.click('.modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
 
   const T0 = 348, T1 = 408; // 60 s, the "Wave" flash at 400 s is at output 52.000 s
   const mp4 = join(out, 'composite.mp4');
@@ -182,16 +182,17 @@ try {
   const mapStats = await regionStats(main, pe.id, 45, { x: 50, y: 50, w: 600, h: 400 });
   check('3D map is rendered from the offline tiles', mapStats.std > 12 && mapStats.mean > 25, `brightness ${mapStats.mean.toFixed(0)}, contrast ${mapStats.std.toFixed(0)}`);
 
-  // ---- As-on-screen layout keeps the on-screen arrangement ----
+  // ---- As-on-screen layout keeps the on-screen arrangement (as Review looked when we left it) ----
+  const scr = await main.evaluate(() => {
+    const rect = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height }; };
+    return { map: rect('.map-panel'), graph: rect('.plot-wrap'), video: rect('.video-stage') };
+  });
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate(() => window.__hl.export.set({ windows: ['map3d-0', 'video-0', 'graph-0'], layout: 'screen', format: 'mp4', res: '1080p' }));
   await sleep(200);
-  const scr = await main.evaluate(() => {
-    const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect();
-    return { lay: window.__hl.export.layout(), map: rect('.map-panel'), graph: rect('.plot-wrap'), video: rect('.video-stage') };
-  });
-  await main.click('.modal.export button:has-text("Close")');
+  scr.lay = await main.evaluate(() => window.__hl.export.layout());
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   const L = Object.fromEntries(scr.lay.map((p) => [p.id, p]));
   const ratio = (a, b) => a / b;
   check('as-on-screen layout keeps positions and proportions', L['map3d-0'].x < L['video-0'].x && L['map3d-0'].y < L['graph-0'].y && Math.abs(ratio(L['map3d-0'].w, L['graph-0'].w) - ratio(scr.map.width, scr.graph.width)) < 0.02,
@@ -227,12 +228,12 @@ try {
   check('GIF frames are in sync (flash from frame 30)', g.a.mean < 80 && g.b.mean > 200, `frame 28: ${g.a.mean.toFixed(0)}, frame 31: ${g.b.mean.toFixed(0)}`);
   const longGif = await main.evaluate(() => { window.__hl.export.open(); return true; });
   void longGif;
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate(() => window.__hl.export.set({ format: 'gif', range: [300, 330] }));
   await sleep(200);
-  const gifDisabled = await main.$eval('.modal.export input[name="ex-format"]:nth-of-type(1)', () => document.querySelectorAll('.modal.export input[name="ex-format"]')[1].disabled);
+  const gifDisabled = await main.$eval('.export-tab input[name="ex-format"]:nth-of-type(1)', () => document.querySelectorAll('.export-tab input[name="ex-format"]')[1].disabled);
   check('GIF is only offered for ≤ 10 s', gifDisabled && (await main.evaluate(() => window.__hl.export.getOptions()?.format)) === 'mp4');
-  await main.click('.modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
 
   // ---- Cancel ----
   const cancelFile = join(out, 'cancel.mp4');

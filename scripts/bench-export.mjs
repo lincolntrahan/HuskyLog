@@ -90,21 +90,21 @@ try {
     for (const q of process.env.BENCH_AB ? ['high', 'chain', 'low', 'high', 'chain', 'low'] : [process.env.BENCH_Q ?? 'chain']) {
     await main.evaluate((q) => { window.__hl.videoDrawOpts.mode = q; }, q); // a fresh stretch of video each time, so the cache doesn't help
     await main.click('button:has-text("Export video…")');
-    await main.waitForSelector('.modal.export');
+    await main.waitForSelector('.export-tab');
     await main.evaluate((p) => window.__hl.export.set(p), { windows, layout, format: 'mp4', res: '1080p', fps: FPS, range: [t0, t0 + DUR], audio: '' });
     await sleep(300);
     const file = join(tmp, `case${k}.mp4`);
     await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), file);
     await main.evaluate(() => { window.__hl.benchDecodeMs = 0; });
     const start = Date.now();
-    await main.click('.modal.export button:has-text("Export…")');
+    await main.click('.export-tab button:has-text("Export…")');
     await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 900000 });
     const r = await main.evaluate(() => ({ result: window.__hl.export.getResult(), error: window.__hl.export.getError(), layout: window.__hl.export.layout(), dec: window.__hl.benchDecodeMs }));
     const s = (Date.now() - start) / 1000;
     const sizes = r.layout.map((p) => `${p.id.replace('video-', 'v')}:${p.w}x${p.h}`).join(' ');
     console.log(`${(name + (' [' + q + ']')).padEnd(44)} ${r.error ? 'ERROR ' + r.error : `${(r.result.frames / s).toFixed(1)} frames/s  (${(s * 1000 / r.result.frames).toFixed(0)} ms/frame, decode requests ~${(r.dec / r.result.frames).toFixed(0)} ms, enc ${r.result.encoder})`}   [${sizes}]`);
     if (r.result?.timing) { const f = r.result.frames, T = r.result.timing, ms = (x) => (x / f).toFixed(0); console.log('    per frame: render ' + ms(T.render) + ' ms, encode ' + ms(T.encode) + ' ms; draw ' + Object.entries(T.draw).map(([k, v]) => k + ' ' + ms(v)).join(', ')); }
-    await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+    await main.click('.export-tab button[aria-label="Back to Review"]');
     }
   }
 } finally {
