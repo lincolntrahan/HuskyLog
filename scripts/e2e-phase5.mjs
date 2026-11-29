@@ -23,7 +23,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const launch = () => electron.launch({
   ...(exe ? { executablePath: exe, args: [] } : { args: [root] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' },
 });
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 // Tolerance covers Windows rounding window sizes to whole device pixels on scaled displays.
@@ -140,7 +140,7 @@ try {
 
   // Drag to move and resize (normalized rect).
   ro = (await items())[0];
-  const layer = await main.$('.overlay-layer[data-window="video-0"]');
+  const layer = await main.$('.overlay-layer[data-window="video-0"] .overlay-frame');
   const lb = await layer.boundingBox();
   const box = await (await main.$(`.overlay-box[data-overlay="${ro.id}"]`)).boundingBox();
   await main.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -151,13 +151,14 @@ try {
   let r1 = (await items())[0].rect;
   check('drag moves the readout', near(r1.x - ro.rect.x, 80 / lb.width, 0.01) && near(r1.y - ro.rect.y, 40 / lb.height, 0.01),
     `dx ${(r1.x - ro.rect.x).toFixed(3)} (exp ${(80 / lb.width).toFixed(3)}), dy ${(r1.y - ro.rect.y).toFixed(3)}`);
-  const se = await (await main.$(`.overlay-box[data-overlay="${ro.id}"] [data-handle="se"]`)).boundingBox();
+  const se = await (await main.$(`.overlay-box[data-overlay="${ro.id}"] [data-handle="sw"]`)).boundingBox();
   await main.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
   await main.mouse.down();
-  await main.mouse.move(se.x + se.width / 2 + 60, se.y + se.height / 2 + 30, { steps: 8 });
+  // Bottom-left handle (the editor panel sits on the right of this small window).
+  await main.mouse.move(se.x + se.width / 2 - 60, se.y + se.height / 2 + 30, { steps: 8 });
   await main.mouse.up();
   const r2 = (await items())[0].rect;
-  check('corner handle resizes the readout', near(r2.w - r1.w, 60 / lb.width, 0.012) && near(r2.h - r1.h, 30 / lb.height, 0.012) && near(r2.x, r1.x, 1e-9),
+  check('corner handle resizes the readout', near(r2.w - r1.w, 60 / lb.width, 0.012) && near(r2.h - r1.h, 30 / lb.height, 0.012) && near(r1.x - r2.x, 60 / lb.width, 0.012),
     `w ${r1.w.toFixed(3)} → ${r2.w.toFixed(3)}, h ${r1.h.toFixed(3)} → ${r2.h.toFixed(3)}`);
   await main.keyboard.press('ArrowRight');
   const r3 = (await items())[0].rect;
@@ -192,7 +193,7 @@ try {
 
   // Normalized positions survive a window resize.
   const px = async () => {
-    const l = await (await main.$('.overlay-layer[data-window="video-0"]')).boundingBox();
+    const l = await (await main.$('.overlay-layer[data-window="video-0"] .overlay-frame')).boundingBox();
     await main.evaluate(() => window.__hl.overlays.getState().setEditing('video-0'));
     await sleep(150);
     const b = await (await main.$(`.overlay-box[data-overlay="${ro.id}"]`)).boundingBox();
@@ -248,7 +249,7 @@ try {
     await main.evaluate((t) => window.__hl.timeline.getState().setT(t + 2), T);
     await sleep(300);
     const d = await main.evaluate(() => window.__hl['overlay:video-0']);
-    const inPop = await pop.evaluate(() => { const l = document.querySelector('.overlay-layer[data-window="video-0"]'); return l ? { w: l.clientWidth, h: l.clientHeight } : null; });
+    const inPop = await pop.evaluate(() => { const l = document.querySelector('.overlay-layer[data-window="video-0"] .overlay-frame'); return l ? { w: l.clientWidth, h: l.clientHeight } : null; });
     check('overlays render inside the pop-out and follow the playhead', d.draws > d0 && inPop && d.w === inPop.w && d.lines[0][0] !== expected.alt, `${d.w}×${d.h} in pop-out, ${d.lines[0][0]}`);
     const b = await winBounds(app);
     check('pop-out opens on the secondary monitor with the window title', b.popDisplay === b.secondId && /Video/.test(b.popTitle ?? ''), `${fmtB(b.pop)} "${b.popTitle}"`);
@@ -273,7 +274,7 @@ try {
     await pop.click('button[aria-label="Edit overlays"]');
     await pop.waitForSelector('.overlay-toolbar');
     const pb = await (await pop.$(`.overlay-box[data-overlay="${ro.id}"]`)).boundingBox();
-    const pl = await (await pop.$('.overlay-layer')).boundingBox();
+    const pl = await (await pop.$('.overlay-layer .overlay-frame')).boundingBox();
     const rp0 = (await items())[0].rect;
     await pop.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
     await pop.mouse.down();

@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const launch = (extraEnv = {}, extraArgs = []) => electron.launch({
   ...(exe ? { executablePath: exe, args: extraArgs } : { args: [root, ...extraArgs] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen', ...extraEnv },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary', ...extraEnv },
 });
 const fmtMB = (n) => `${(n / 1e6).toFixed(2)} MB`;
 const masterToVideo = (snap, t) => { const s = snap.sol[snap.vids[0].id]; return (t - s.b) / s.a; };
@@ -230,7 +230,8 @@ try {
   await main.keyboard.press('Control+s');
   await main.waitForFunction(() => !window.__hl.workspace.useSession.getState().dirty, null, { timeout: 15000 });
   check('Ctrl+S saves back into the open pack', (await S(main)).kind === 'hlpack' && listZip(packs.reencode).filter((n) => n === 'workspace.hlws').length === 1);
-  await main.evaluate((p) => window.huskylog.openWorkspace(p), packs.reencode);
+  // Fire and forget: opening reloads the page, which can beat the reply.
+  await main.evaluate((p) => { void window.huskylog.openWorkspace(p); }, packs.reencode);
   await sleep(500);
   await waitSession(main, packs.reencode);
   const back = await main.evaluate((n) => ({ e: window.__hl.expressions.getState().named[n], all: Object.keys(window.__hl.expressions.getState().named), url: window.__hl.media.getState().videos[window.__hl.media.getState().order[0]].url }), exprName);
@@ -297,7 +298,8 @@ try {
 app = await launch();
 try {
   const main = await boot(app);
-  await main.evaluate((p) => window.huskylog.openWorkspace(p), hlws);
+  // Fire and forget: opening reloads the page, which can beat the reply.
+  await main.evaluate((p) => { void window.huskylog.openWorkspace(p); }, hlws);
   await waitSession(main, hlws);
   const st = await S(main);
   check('workspace with moved files lists them as missing', st.missing.length === 2, st.missing.map((m) => m.ref.name).join(', '));

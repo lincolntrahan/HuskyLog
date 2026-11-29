@@ -5,48 +5,6 @@ import { useLogs } from '../data/logs';
 import { convertWidget, useOverlays, WIDGET_TYPES, type OverlayItem, type ReadoutLine } from './model';
 import { lineValue, streamOf } from './values';
 import { useTimeline } from '../data/timeline';
-import { exportSources, onExportSourcesChange, sourceAspect } from '../export/registry';
-import { dropPipCache } from './pip';
-import { useEffect, useState } from 'react';
-
-/** Window list for the picture-in-picture menu (updates as windows open and close). */
-function useWindowList(): { id: string; title: string; type: string }[] {
-  const [, bump] = useState(0);
-  useEffect(() => onExportSourcesChange(() => bump((n) => n + 1)), []);
-  return exportSources().map((s) => ({ id: s.id, title: s.title, type: s.type }));
-}
-const TYPE_NAMES: Record<string, string> = { video: 'Video', map3d: '3D map', graph: 'Graph', adi: 'Horizon' };
-
-/** Height (0–1 of the host) that gives the widget the source window's shape at its current width. */
-function matchedRect(item: OverlayItem, win: string, source: string): OverlayItem['rect'] {
-  const host = exportSources().find((s) => s.id === win)?.content();
-  const hw = host?.clientWidth || 16, hh = host?.clientHeight || 9;
-  const a = sourceAspect(source);
-  let w = item.rect.w, h = (w * hw) / a / hh;
-  if (h > 0.95) { h = 0.95; w = (h * hh * a) / hw; }
-  return { x: Math.min(item.rect.x, 1 - w), y: Math.min(item.rect.y, 1 - h), w, h };
-}
-
-
-function PipSettings({ win, item, patch }: { win: string; item: OverlayItem; patch: (p: Partial<OverlayItem>) => void }) {
-  const list = useWindowList().filter((w) => w.id !== win);
-  return (
-    <>
-      <div className="oe-row">
-        <label>Window <select value={item.source ?? ''} aria-label="Picture-in-picture window"
-          onChange={(e) => { dropPipCache(item.id); const source = e.target.value || undefined; patch(source ? { source, rect: matchedRect(item, win, source) } : { source }); }}>
-          <option value="">(pick a window)</option>
-          {list.map((w) => <option key={w.id} value={w.id}>{w.title} · {TYPE_NAMES[w.type] ?? w.type} ({w.id})</option>)}
-        </select></label>
-        <button disabled={!item.source} onClick={() => item.source && patch({ rect: matchedRect(item, win, item.source) })} title="Resize the widget to the window's shape (no empty bars)">Fit shape</button>
-      </div>
-      <div className="oe-row">
-        <label className="chk"><input type="checkbox" checked={item.border ?? true} onChange={(e) => patch({ border: e.target.checked })} aria-label="Border" /> Border</label>
-      </div>
-      <div className="muted small">Shows that window exactly as it exports, with its own overlays. Add windows on the Review toolbar; a graph with a rolling Window (± s) makes a good inset.</div>
-    </>
-  );
-}
 
 /** Properties of the selected overlay (edit mode). */
 /** `side`: which side of the window the panel sits on (away from the selected overlay). */
@@ -134,7 +92,6 @@ export function OverlayEditor({ win, item, side }: { win: string; item: OverlayI
           </select></label>
         </div>
       )}
-      {item.kind === 'pip' && <PipSettings win={win} item={item} patch={patch} />}
       {item.kind === 'sticks' && (
         <>
           <div className="oe-row">
@@ -151,7 +108,7 @@ export function OverlayEditor({ win, item, side }: { win: string; item: OverlayI
         </>
       )}
       <div className="oe-row">
-        {item.kind !== 'adi' && <label>{item.kind === 'pip' ? 'Border' : 'Text'} <input type="color" value={item.style.color} onChange={(e) => patch({ style: { ...item.style, color: e.target.value } })} aria-label="Text colour" /></label>}
+        {item.kind !== 'adi' && <label>Text <input type="color" value={item.style.color} onChange={(e) => patch({ style: { ...item.style, color: e.target.value } })} aria-label="Text colour" /></label>}
         <label>Box <input type="color" value={item.style.bg} onChange={(e) => patch({ style: { ...item.style, bg: e.target.value } })} aria-label="Box colour" /></label>
         <label>Opacity <input type="range" min={0} max={1} step={0.05} value={item.style.opacity} onChange={(e) => patch({ style: { ...item.style, opacity: Number(e.target.value) } })} aria-label="Box opacity" /></label>
       </div>

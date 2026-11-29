@@ -17,7 +17,7 @@ const out = mkdtempSync(join(tmpdir(), 'hl-sticks-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
-const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
+const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
 
 const RECT = { x: 0.05, y: 0.05, w: 0.6, h: 0.6 };
 
@@ -55,7 +55,7 @@ try {
   console.log(`  moment ${pick.t.toFixed(2)} s: ${JSON.stringify(pick.pwm)}`);
   await main.evaluate(([t, rect]) => {
     const h = window.__hl;
-    h.overlays.getState().add('video-0', { id: 'st', kind: 'sticks', rect, style: { color: '#ffffff', bg: '#000000', opacity: 0.5, align: 'left' }, stickMode: 2, aux: true, values: true });
+    h.overlays.getState().add('video-0', { id: 'st', kind: 'sticks', space: 'picture', rect, style: { color: '#ffffff', bg: '#000000', opacity: 0.5, align: 'left' }, stickMode: 2, aux: true, values: true });
     h.timeline.getState().setT(t);
   }, [pick.t, RECT]);
   await sleep(1200);

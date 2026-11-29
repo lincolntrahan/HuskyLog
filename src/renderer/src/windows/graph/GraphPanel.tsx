@@ -146,10 +146,8 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
       }
       paintGraph(c, t, w, h);
     },
-    // Picture-in-picture while the graph is shown: copy the plot as it is now.
-    live: (c, w, h) => { if (!plotRef.current) return false; paintGraph(c, useTimeline.getState().t, w, h); return true; },
   }), [api.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** The plot canvas plus a legend with each line's value at t (export and picture-in-picture). */
+  /** The plot canvas plus a legend with each line's value at t (export). */
   const paintGraph = (c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, t: number, w: number, h: number) => {
       const u = plotRef.current;
       c.fillStyle = '#14171c'; c.fillRect(0, 0, w, h);

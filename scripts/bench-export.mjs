@@ -16,7 +16,7 @@ const vids = process.argv.length > 4 ? process.argv.slice(2, 5) : [0, 1, 2].map(
 const T0 = Number(process.env.BENCH_T0 ?? 360), DUR = Number(process.env.BENCH_DUR ?? 6), FPS = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' } });
+const app = await electron.launch({ args: [root], env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' } });
 try {
   await app.evaluate(({ app }) => {
     app.on('render-process-gone', (_e, _w, d) => console.log('RENDER GONE', JSON.stringify(d)));

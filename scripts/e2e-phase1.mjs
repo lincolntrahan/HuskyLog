@@ -19,7 +19,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const app = await electron.launch({
   ...(exe ? { executablePath: exe, args: [] } : { args: [root] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' },
 });
 try {
   const main = await app.firstWindow();

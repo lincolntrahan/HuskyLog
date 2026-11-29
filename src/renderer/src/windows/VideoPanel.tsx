@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
-import { drawMessage, isExporting, registerExportSource } from '../export/registry';
+import { isExporting, registerExportSource } from '../export/registry';
 import { drawPicture, drawVideoAt } from '../export/videoDraw';
 import { adjustedSize, isIdentity, NO_ADJUST } from '@core/video/adjust';
 import { useOverlays, type OverlayItem } from '../overlay/model';
@@ -80,8 +80,6 @@ export function VideoPanel({ api, params }: IDockviewPanelProps<{ video?: VideoC
   const stream = cfg.stream && media.videos[cfg.stream] ? cfg.stream : newest;
   const streamRef = useRef(stream);
   streamRef.current = stream;
-  const liveRef = useRef({ showing, overlay });
-  liveRef.current = { showing, overlay };
   useEffect(() => registerExportSource({
     id: api.id, type: 'video', title: api.title ?? 'Video', content: () => stageRef.current,
     draw: (c, t, w, h) => drawVideoAt(c, streamRef.current, cfgRef.current.zoom, t, w, h),
@@ -92,32 +90,12 @@ export function VideoPanel({ api, params }: IDockviewPanelProps<{ video?: VideoC
       const s = adjustedSize(st.video.width, st.video.height, st.video.rotation, st.adjust ?? NO_ADJUST);
       return s.h > 0 ? s.w / s.h : undefined;
     },
-    // Picture-in-picture: the picture on screen now (the playing element or the frame canvas), zoomed like the window.
-    live: (c, w, h) => {
-      const st = streamRef.current ? useMedia.getState().videos[streamRef.current] : undefined;
-      const { showing: sh, overlay: msg } = liveRef.current;
-      if (!st?.video) return false;
-      if (msg) { drawMessage(c, w, h, msg); return true; }
-      const vid = videoRef.current, cv = canvasRef.current;
-      const z = cfgRef.current.zoom;
-      const zs = z && z.s > 1 ? z.s : 1;
-      const useVideo = sh === 'video' && isIdentity(st.adjust) && !!vid && vid.videoWidth > 0;
-      if (!useVideo && (!cv || cv.width <= 2)) return false;
-      c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
-      c.save();
-      if (z && z.s > 1) { c.scale(z.s, z.s); c.translate(-z.x * w, -z.y * h); }
-      if (useVideo) {
-        const rot = st.video.rotation;
-        const applied = rot % 180 !== 0 && vid!.videoWidth === st.video.height && vid!.videoHeight === st.video.width;
-        drawPicture(c, `pip:${api.id}`, vid!, vid!.videoWidth, vid!.videoHeight, applied ? 0 : rot, undefined, w, h, zs);
-      } else drawPicture(c, `pip:${api.id}`, cv!, cv!.width, cv!.height, 0, undefined, w, h, zs);
-      c.restore();
-      return true;
-    },
   }), [api.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!cfg.stream && newest) setCfg({ ...cfg, stream: newest }); }, [newest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const v = stream ? media.videos[stream] : undefined;
+  // Shape of the picture (rotation and crop included): overlays are placed on it.
+  const pictureAspect = v?.video ? (() => { const s = adjustedSize(v.video.width, v.video.height, v.video.rotation, v.adjust ?? NO_ADJUST); return s.h > 0 ? s.w / s.h : undefined; })() : undefined;
   const adjRef = useRef(v?.adjust);
   adjRef.current = v?.adjust;
   const adjusted = !isIdentity(v?.adjust);
@@ -260,7 +238,7 @@ export function VideoPanel({ api, params }: IDockviewPanelProps<{ video?: VideoC
         </div>
         {!stream && <div className="placeholder">Import a video on the Import tab.</div>}
         {stream && overlay && <div className="placeholder video-overlay">{overlay}</div>}
-        <OverlayLayer api={api} initial={params?.overlays} />
+        <OverlayLayer api={api} initial={params?.overlays} picture={pictureAspect} />
         {cfg.zoom && (
           <span className="video-zoom-badge" title="Digital zoom (wheel to zoom, drag to pan). Click or double-click the video to reset."
             onClick={() => setCfg({ ...cfg, zoom: undefined })}>{cfg.zoom.s.toFixed(1)}× ✕</span>

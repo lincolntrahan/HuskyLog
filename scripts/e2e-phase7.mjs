@@ -24,7 +24,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const exe = process.env.HUSKYLOG_EXE;
 const app = await electron.launch({
   ...(exe ? { executablePath: exe, args: [] } : { args: [root] }),
-  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'offscreen' },
+  env: { ...process.env, HUSKYLOG_E2E: '1', HUSKYLOG_DISPLAY: process.env.HUSKYLOG_DISPLAY ?? 'secondary' },
 });
 
 /** Opens the export dialog, applies options, exports to `file`; returns the result. */
@@ -88,8 +88,8 @@ try {
     const g = h['graph:graph-0'];
     g.setCfg({ ...g.getCfg(), series: [{ id: 'ATT.Roll', color: '#ff5c8a', axis: 'auto', visible: true }, { id: 'ATT.Pitch', color: '#4ea1ff', axis: 'auto', visible: true }] });
     const st = h.overlays.getState();
-    st.add('video-0', { id: 'ro', kind: 'readout', rect: { x: 0.03, y: 0.62, w: 0.3, h: 0.3 }, style: { color: '#ffffff', bg: '#000000', opacity: 0.6, align: 'left' }, lines: [{ label: 'Alt', source: 'POS.RelHomeAlt', format: '%.1f', unit: 'm' }, { label: 'Mode', source: '@mode', format: '' }] });
-    st.add('video-0', { id: 'hud', kind: 'adi', rect: { x: 0.55, y: 0.35, w: 0.42, h: 0.6 }, style: { color: '#ffffff', bg: '#000000', opacity: 0 }, hud: true, tapes: false });
+    st.add('video-0', { id: 'ro', kind: 'readout', space: 'picture', rect: { x: 0.03, y: 0.62, w: 0.3, h: 0.3 }, style: { color: '#ffffff', bg: '#000000', opacity: 0.6, align: 'left' }, lines: [{ label: 'Alt', source: 'POS.RelHomeAlt', format: '%.1f', unit: 'm' }, { label: 'Mode', source: '@mode', format: '' }] });
+    st.add('video-0', { id: 'hud', kind: 'adi', space: 'picture', rect: { x: 0.55, y: 0.35, w: 0.42, h: 0.6 }, style: { color: '#ffffff', bg: '#000000', opacity: 0 }, hud: true, tapes: false });
     h.timeline.getState().setT(355.5);
   }, [ids, truth]);
   await sleep(2500);
@@ -112,7 +112,10 @@ try {
   check('60 s 1080p composite exports', !!r.result && existsSync(mp4), r.error ?? `${r.result.frames} frames, ${(r.result.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s (${(r.result.frames / r.seconds).toFixed(1)} frames/s, encoder ${r.result.encoder})`);
   const tAfter = await main.evaluate(() => window.__hl.timeline.getState().t);
   check("the user's playhead is back where it was", tAfter === tBefore, `${tBefore} → ${tAfter}`);
-  const vRect = r.layout.find((p) => p.id === 'video-0'), gRect = r.layout.find((p) => p.id === 'graph-0');
+  const vTile = r.layout.find((p) => p.id === 'video-0'), gRect = r.layout.find((p) => p.id === 'graph-0');
+  // The picture inside the video's tile (fit: centred at the picture's shape); widgets are placed on it.
+  const picA = await main.evaluate(() => { const v = window.__hl.media.getState().videos[window.__hl.media.getState().order[0]].video; return v.width / v.height; });
+  const vRect = (() => { const bw = Math.min(vTile.w, vTile.h * picA), bh = bw / picA; return { x: vTile.x + (vTile.w - bw) / 2, y: vTile.y + (vTile.h - bh) / 2, w: bw, h: bh }; })();
 
   const ex = await openExported(main, mp4);
   check('exported MP4 is H.264 1080p, 30 fps, 1800 frames, with audio', /^avc1/.test(ex.video?.codec) && ex.video.width === 1920 && ex.video.height === 1080 && Math.abs(ex.video.frames - 1800) <= 1 && Math.abs(ex.video.fpsAvg - 30) < 0.05 && ex.audio?.codec?.startsWith('mp4a'),
