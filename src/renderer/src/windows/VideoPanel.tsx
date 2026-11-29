@@ -3,7 +3,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
 import { drawMessage, isExporting, registerExportSource } from '../export/registry';
 import { drawPicture, drawVideoAt } from '../export/videoDraw';
-import { adjustedSize, isIdentity } from '@core/video/adjust';
+import { adjustedSize, isIdentity, NO_ADJUST } from '@core/video/adjust';
 import { useOverlays, type OverlayItem } from '../overlay/model';
 import { NO_ZOOM, panBy, zoomAt, zoomTransform, type VideoZoom } from '@core/overlay/zoom';
 import { useMedia, mediaSource } from '../data/media';
@@ -86,6 +86,12 @@ export function VideoPanel({ api, params }: IDockviewPanelProps<{ video?: VideoC
     id: api.id, type: 'video', title: api.title ?? 'Video', content: () => stageRef.current,
     draw: (c, t, w, h) => drawVideoAt(c, streamRef.current, cfgRef.current.zoom, t, w, h),
     videoStream: () => streamRef.current,
+    aspect: () => {
+      const st = streamRef.current ? useMedia.getState().videos[streamRef.current] : undefined;
+      if (!st?.video) return undefined;
+      const s = adjustedSize(st.video.width, st.video.height, st.video.rotation, st.adjust ?? NO_ADJUST);
+      return s.h > 0 ? s.w / s.h : undefined;
+    },
     // Picture-in-picture: the picture on screen now (the playing element or the frame canvas), zoomed like the window.
     live: (c, w, h) => {
       const st = streamRef.current ? useMedia.getState().videos[streamRef.current] : undefined;

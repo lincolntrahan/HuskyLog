@@ -4,7 +4,7 @@ import { isLogFile, openLog } from './data/logs';
 import { isVideoFile, openVideo } from './data/media';
 import { maybeAutoCompress } from './video/compress';
 
-export type AppTab = 'import' | 'sync' | 'review';
+export type AppTab = 'import' | 'sync' | 'review' | 'export';
 
 export interface CameraState {
   lon: number; lat: number; height: number;

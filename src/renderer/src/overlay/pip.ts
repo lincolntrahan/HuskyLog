@@ -1,5 +1,5 @@
 import { fitBox } from '@core/video/adjust';
-import { drawMessage, exportSource, isExporting, isShown, sourceAspect } from '../export/registry';
+import { drawMessage, exportSource, isExporting, isShown, sourceAspect, type DrawOpts } from '../export/registry';
 import { useOverlays, type OverlayItem } from './model';
 import { drawOverlays, hexA } from './draw';
 
@@ -28,24 +28,24 @@ const nestedOverlays = (source: string, t: number, ctx: Ctx, w: number, h: numbe
 };
 
 /** Renders a source window at time t into a new canvas of w×h (export, hidden sources). */
-async function renderSource(source: string, t: number, w: number, h: number): Promise<OffscreenCanvas | null> {
+async function renderSource(source: string, t: number, w: number, h: number, opts?: DrawOpts): Promise<OffscreenCanvas | null> {
   const src = exportSource(source);
   if (!src || w < 2 || h < 2) return null;
   const c = new OffscreenCanvas(Math.round(w), Math.round(h));
   const ctx = c.getContext('2d')!;
-  await src.draw(ctx, t, c.width, c.height);
+  await src.draw(ctx, t, c.width, c.height, opts);
   nestedOverlays(source, t, ctx, c.width, c.height);
   return c;
 }
 
 /** Export: every picture-in-picture of these overlays rendered at master time t (keyed by overlay id). */
-export async function renderPipImages(items: OverlayItem[], t: number, w: number, h: number): Promise<Map<string, CanvasImageSource>> {
+export async function renderPipImages(items: OverlayItem[], t: number, w: number, h: number, opts?: DrawOpts): Promise<Map<string, CanvasImageSource>> {
   const out = new Map<string, CanvasImageSource>();
   for (const it of items) {
     if (it.kind !== 'pip' || !it.source) continue;
     const bw = it.rect.w * w, bh = it.rect.h * h;
     const b = pipBox(it, bw, bh);
-    const img = await renderSource(it.source, t, b.w, b.h);
+    const img = await renderSource(it.source, t, b.w, b.h, opts);
     if (img) out.set(it.id, img);
   }
   return out;

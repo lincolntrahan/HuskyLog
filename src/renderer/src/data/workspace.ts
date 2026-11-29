@@ -7,6 +7,7 @@ import { openLog, useLogs } from './logs';
 import { openVideo, useMedia } from './media';
 import { parseAdjust } from '@core/video/adjust';
 import { restoreSync, useSync } from './sync';
+import { restorePlan, savedPlan, type ExportPlanData } from '../export/plan';
 import { useExpressions } from './expressions';
 import { useTimeline } from './timeline';
 import { useApp, type AppTab } from '../store';
@@ -58,6 +59,7 @@ export function captureWorkspace(): Workspace {
     cameras: useApp.getState().cameras,
     mapAreas: [],
     ui: { t: tl.t, range: tl.range, speed: tl.speed, tab: useApp.getState().tab, crop: tl.crop },
+    export: savedPlan() as unknown as Record<string, unknown>,
   };
 }
 
@@ -89,6 +91,7 @@ export async function applySession(session: OpenedSession): Promise<void> {
     if (f) openStream(s, f); else missing.push({ id: s.id, kind: s.kind, name: s.name, ref: s.file, adjust: s.adjust, original: s.original });
   }
   restoreSync(ws.sync);
+  restorePlan(ws.export as Partial<ExportPlanData> | null);
   useOverlays.setState({ byWindow: {}, editing: null, selected: null });
   const api = await whenDockReady();
   if (ws.layout) {

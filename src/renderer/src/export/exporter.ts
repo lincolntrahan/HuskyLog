@@ -8,7 +8,10 @@ import { renderPipImages } from '../overlay/pip';
 import { useOverlays } from '../overlay/model';
 import { H264Sink } from '../video/h264';
 import { encodeAac } from '../video/aac';
-import { exportSource, isShown, setExporting, sourceAspect } from './registry';
+import { exportSource, isShown, setExporting, sourceAspect, type DrawOpts } from './registry';
+import { fitBox } from '@core/video/adjust';
+import { allNormal, outDuration, outToMaster, segments, type SpeedZone } from '@core/export/timemap';
+import type { NRect } from '@core/overlay/rect';
 import { startExportReaders, stopExportReaders } from './videoDraw';
 
 /**
@@ -19,16 +22,21 @@ import { startExportReaders, stopExportReaders } from './videoDraw';
  * playhead is restored afterwards.
  */
 export type LayoutKind = 'screen' | 'grid' | 'pip';
+/** How a window fills its box in the export: whole picture with bars (fit) or cropped to fill it (fill). */
+export type FitMode = 'fit' | 'fill';
+/** One window in the export frame: where (0–1 of the frame) and how. Later views draw on top. */
+export interface ExportView { id: string; rect: NRect; fit: FitMode }
 export interface ExportOptions {
-  windows: string[];
-  layout: LayoutKind;
+  views: ExportView[];
+  /** Exported master time range, and the parts of it that play at another speed. */
   t0: number; t1: number;
+  zones: SpeedZone[];
   width: number; height: number; fps: number;
   format: 'mp4' | 'gif';
-  /** Video stream whose audio goes into the MP4 (null: silent). */
+  /** Video stream whose audio goes into the MP4 (null: silent). Ignored when a zone changes speed. */
   audio: string | null;
 }
-export interface Placement { id: string; x: number; y: number; w: number; h: number }
+export interface Placement { id: string; x: number; y: number; w: number; h: number; fit?: FitMode }
 type Ctx = OffscreenCanvasRenderingContext2D;
 
 export const GIF_MAX_SECONDS = 10;
@@ -57,8 +65,25 @@ function gridLayout(ids: string[], W: number, H: number, gap: number): Placement
   return best;
 }
 
-/** Where each window goes in a W×H frame. */
-export function computeLayout(o: Pick<ExportOptions, 'windows' | 'layout'>, W: number, H: number): Placement[] {
+/** Pixel placements of the plan's views in a W×H frame. */
+export function viewsToPlacements(views: ExportView[], W: number, H: number): Placement[] {
+  return views.filter((v) => exportSource(v.id)).map((v) => {
+    const x = Math.round(v.rect.x * W), y = Math.round(v.rect.y * H);
+    return { id: v.id, x, y, w: Math.round((v.rect.x + v.rect.w) * W) - x, h: Math.round((v.rect.y + v.rect.h) * H) - y, fit: v.fit };
+  });
+}
+
+/** A layout preset as views (normalized), e.g. to start the Export tab from. */
+export function layoutViews(windows: string[], layout: LayoutKind, W: number, H: number): ExportView[] {
+  return computeLayout({ windows, layout }, W, H).map((p, i) => ({
+    id: p.id, rect: { x: p.x / W, y: p.y / H, w: p.w / W, h: p.h / H },
+    // Picture-in-picture: the main window fills the frame.
+    fit: layout === 'pip' && i === 0 ? 'fill' : 'fit',
+  }));
+}
+
+/** Where each window goes in a W×H frame (layout presets). */
+export function computeLayout(o: { windows: string[]; layout: LayoutKind }, W: number, H: number): Placement[] {
   const ids = o.windows.filter((id) => exportSource(id));
   if (!ids.length) return [];
   if (o.layout === 'pip' && ids.length > 1) {
@@ -96,8 +121,19 @@ export function computeLayout(o: Pick<ExportOptions, 'windows' | 'layout'>, W: n
 /** Where export time went (ms, summed over frames): for diagnosing slow exports. */
 export interface ExportTiming { render: number; encode: number; draw: Record<string, number> }
 
-/** Renders one composite frame at master time t. */
-export async function renderComposite(ctx: Ctx, placements: Placement[], t: number, W: number, H: number, timing?: ExportTiming): Promise<void> {
+/** The box (relative to a w×h view) a picture of shape `a` takes: whole with bars (fit) or covering and cropped (fill). */
+export function pictureBox(a: number, w: number, h: number, fit: FitMode = 'fit'): { x: number; y: number; w: number; h: number } {
+  if (fit === 'fit') return fitBox(a, w, h);
+  const bw = Math.max(w, h * a), bh = bw / a;
+  return { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh };
+}
+
+/**
+ * Renders one composite frame at master time t. Each view draws its window's
+ * picture at the picture's own shape (fit or fill), clipped to the view, and the
+ * window's overlays keep their place relative to that picture.
+ */
+export async function renderComposite(ctx: Ctx, placements: Placement[], t: number, W: number, H: number, timing?: ExportTiming, opts?: DrawOpts): Promise<void> {
   ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
   for (const p of placements) {
     const src = exportSource(p.id);
@@ -105,27 +141,46 @@ export async function renderComposite(ctx: Ctx, placements: Placement[], t: numb
     ctx.save();
     ctx.beginPath(); ctx.rect(p.x, p.y, p.w, p.h); ctx.clip();
     ctx.translate(p.x, p.y);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, p.w, p.h);
+    const stageA = sourceAspect(p.id), picA = src.aspect?.() ?? stageA;
+    const box = pictureBox(picA, p.w, p.h, p.fit);
     const d0 = performance.now();
-    await src.draw(ctx, t, p.w, p.h);
+    ctx.save();
+    ctx.translate(box.x, box.y);
+    await src.draw(ctx, t, Math.round(box.w), Math.round(box.h), opts);
+    ctx.restore();
     if (timing) timing.draw[p.id] = (timing.draw[p.id] ?? 0) + performance.now() - d0;
     const items = useOverlays.getState().byWindow[p.id] ?? [];
-    // Picture-in-pictures: their windows drawn at exactly this time, then placed with the other overlays.
-    const pips = items.some((it) => it.kind === 'pip') ? await renderPipImages(items, t, p.w, p.h) : undefined;
-    if (items.length) drawOverlays(ctx as unknown as CanvasRenderingContext2D, p.w, p.h, items, t, pips);
+    if (items.length) {
+      // Overlays are placed on the window (stage); the picture sits centred in it.
+      const sw = stageA >= picA ? box.h * stageA : box.w, sh = stageA >= picA ? box.h : box.w / stageA;
+      ctx.translate(box.x - (sw - box.w) / 2, box.y - (sh - box.h) / 2);
+      // Picture-in-pictures: their windows drawn at exactly this time, then placed with the other overlays.
+      const pips = items.some((it) => it.kind === 'pip') ? await renderPipImages(items, t, sw, sh, opts) : undefined;
+      drawOverlays(ctx as unknown as CanvasRenderingContext2D, sw, sh, items, t, pips);
+    }
     ctx.restore();
   }
+}
+
+/** Output frame count and the master time of each frame. */
+export function frameTimes(o: Pick<ExportOptions, 't0' | 't1' | 'zones' | 'fps'>): { frames: number; at: (i: number) => number; duration: number; normal: boolean } {
+  const segs = segments(o.t0, o.t1, o.zones);
+  const duration = outDuration(segs);
+  return { frames: Math.max(1, Math.round(duration * o.fps)), at: (i) => outToMaster(segs, i / o.fps), duration, normal: allNormal(segs) };
 }
 
 export interface ExportProgress { frame: number; frames: number; phase: 'render' | 'palette' | 'write'; etaS: number | null }
 
 /** Renders and encodes the export; writes `out`. */
 export async function runExport(o: ExportOptions, out: string, onProgress: (p: ExportProgress) => void, signal: { cancelled: boolean }): Promise<{ path: string; bytes: number; frames: number; encoder?: string; timing: ExportTiming }> {
-  if (o.format === 'gif' && o.t1 - o.t0 > GIF_MAX_SECONDS + 1e-6) throw new Error(`GIF export is limited to ${GIF_MAX_SECONDS} s.`);
+  const ft = frameTimes(o);
+  if (o.format === 'gif' && ft.duration > GIF_MAX_SECONDS + 1e-6) throw new Error(`GIF export is limited to ${GIF_MAX_SECONDS} s.`);
   const W = o.width & ~1, H = o.height & ~1;
-  const frames = Math.max(1, Math.round((o.t1 - o.t0) * o.fps));
+  const frames = ft.frames;
   const canvas = new OffscreenCanvas(W, H);
   const ctx = canvas.getContext('2d', { willReadFrequently: o.format === 'gif' })!;
-  const placements = computeLayout(o, W, H);
+  const placements = viewsToPlacements(o.views, W, H);
   if (!placements.length) throw new Error('Choose at least one window to export.');
   const tl = useTimeline.getState();
   const saved = { t: tl.t, playing: tl.playing };
@@ -144,7 +199,7 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
       const keyEvery = Math.max(1, Math.round(o.fps * 2));
       for (let i = 0; i < frames; i++) {
         if (signal.cancelled) throw new Error('Export cancelled');
-        const t = o.t0 + i / o.fps;
+        const t = ft.at(i);
         const r0 = performance.now();
         useTimeline.getState().setT(t);
         await renderComposite(ctx, placements, t, W, H, timing);
@@ -159,7 +214,8 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
       const tracks: MuxTrack[] = [video];
       const runs: Run[] = [{ from: 'enc', offset: 0, size: sink.bytes }];
       let srcPath = '';
-      if (o.audio) {
+      // Audio only when everything plays at normal speed (it can't be sped up or slowed down here).
+      if (o.audio && ft.normal) {
         const src = mediaSource(o.audio);
         const L0 = masterToLocal(o.audio, o.t0), L1 = masterToLocal(o.audio, o.t1);
         const pcm = src?.hasPcmAudio ? await src.pcmRange(L0, L1) : null;
@@ -185,7 +241,7 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
     const rgba: Uint8ClampedArray[] = [];
     for (let i = 0; i < frames; i++) {
       if (signal.cancelled) throw new Error('Export cancelled');
-      const t = o.t0 + i / o.fps;
+      const t = ft.at(i);
       useTimeline.getState().setT(t);
       const r0 = performance.now();
       await renderComposite(ctx, placements, t, W, H, timing);
@@ -213,4 +269,4 @@ export async function runExport(o: ExportOptions, out: string, onProgress: (p: E
 }
 
 // Test hook: render composites directly (scripts/e2e-pip-sync.mjs).
-(window.__hl as Record<string, unknown>)['exporter'] = { renderComposite, computeLayout };
+(window.__hl as Record<string, unknown>)['exporter'] = { renderComposite, computeLayout, viewsToPlacements, layoutViews, frameTimes };

@@ -209,14 +209,14 @@ try {
   // A real MP4 export of just the video window.
   const out = join(outDir, 'pip.mp4');
   await main.click('button:has-text("Export video…")');
-  await main.waitForSelector('.modal.export');
+  await main.waitForSelector('.export-tab');
   await main.evaluate((p) => window.__hl.export.set(p), { windows: ['video-0'], layout: 'grid', format: 'mp4', res: '720p', fps: 30, range: [400, 401.5] });
   await sleep(300);
   await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ export: p }), out);
-  await main.click('.modal.export button:has-text("Export…")');
+  await main.click('.export-tab button:has-text("Export…")');
   await main.waitForFunction(() => !!window.__hl.export.getResult() || !!window.__hl.export.getError(), null, { timeout: 300000 });
   const r = await main.evaluate(() => ({ result: window.__hl.export.getResult(), error: window.__hl.export.getError() }));
-  await main.click('.modal.export button:has-text("Done"), .modal.export button:has-text("Close")');
+  await main.click('.export-tab button[aria-label="Back to Review"]');
   check('MP4 export of one window with insets completes', !!r.result && !r.error && r.result.frames === 45, r.error ?? `${r.result?.frames} frames, ${(r.result?.bytes / 1e6).toFixed(2)} MB`);
   if (r.result) {
     const f = await main.evaluate((x) => window.huskylog.e2eRegister(x), out);

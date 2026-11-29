@@ -3,6 +3,7 @@ import { useApp, type AppTab } from './store';
 import { ImportTab } from './tabs/ImportTab';
 import { SyncTab } from './tabs/SyncTab';
 import { ReviewTab } from './tabs/ReviewTab';
+import { ExportTab } from './export/ExportTab';
 import { FileMenu } from './workspace/FileMenu';
 import { UpdateNotice } from './workspace/Updates';
 
@@ -10,6 +11,7 @@ const TABS: { id: AppTab; label: string }[] = [
   { id: 'import', label: 'Import' },
   { id: 'sync', label: 'Sync' },
   { id: 'review', label: 'Review' },
+  { id: 'export', label: 'Export' },
 ];
 
 export function App() {
@@ -41,6 +43,7 @@ export function App() {
         <section className="pane" hidden={tab !== 'import'}><ImportTab /></section>
         <section className="pane" hidden={tab !== 'sync'}><SyncTab /></section>
         <section className="pane" hidden={tab !== 'review'}><ReviewTab /></section>
+        <section className="pane" hidden={tab !== 'export'}><ExportTab /></section>
       </main>
       <footer className="statusbar">
         <span className="status-left"><span>v{version}</span><UpdateNotice /></span>

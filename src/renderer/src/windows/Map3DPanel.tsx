@@ -97,6 +97,7 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
     let raf = 0;
     let rafWin: Window | null = null;
     let snapReq: { t: number; w: number; h: number; frames: number; deadline: number; done: (c: HTMLCanvasElement) => void } | null = null;
+    let drawChain: Promise<void> = Promise.resolve();
     let lastTick = 0;
     let past: Primitive | null = null;
     let pastIdx = -1;
@@ -315,11 +316,12 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
           if (fr.aspectRatio !== undefined) fr.aspectRatio = pw / ph;
           // Shown again later: resize to the window even if its size didn't change.
           (viewer as unknown as { _forceResize: boolean })._forceResize = true;
-          const tNow = useTimeline.getState().t;
+          // Off screen nobody sees the map, so render the requested time (not the playhead's).
+          const tNow = req.t;
           updatePose(tNow);
           viewer.render();
           d.frames += 1;
-          if (req.t === tNow && (++req.frames >= 2) && (viewer.scene.globe.tilesLoaded || performance.now() > req.deadline)) {
+          if ((++req.frames >= 2) && (viewer.scene.globe.tilesLoaded || performance.now() > req.deadline)) {
             snapReq = null;
             req.done(canvas);
           }
@@ -338,14 +340,22 @@ export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; 
     }, 250);
     const unregExport = registerExportSource({
       id, type: 'map3d', title: api.title ?? '3D Map', content: () => hostRef.current?.parentElement ?? null,
-      draw: (c, t, w, h) => new Promise<void>((resolve) => {
-        if (!viewer) { drawMessage(c, w, h, 'Show the 3D map once to render it'); resolve(); return; }
-        const fallback = window.setTimeout(() => { snapReq = null; resolve(); }, 15000);
-        snapReq = {
-          t, w, h, frames: 0, deadline: performance.now() + 5000,
-          done: (cv) => { window.clearTimeout(fallback); c.drawImage(cv, 0, 0, w, h); resolve(); },
-        };
-      }),
+      // One render at a time: overlapping requests (export preview, picture-in-picture,
+      // export) queue up instead of replacing each other.
+      draw: (c, t, w, h, opts) => {
+        const run = () => new Promise<void>((resolve) => {
+          if (!viewer || stopped) { drawMessage(c, w, h, 'Show the 3D map once to render it'); resolve(); return; }
+          const fallback = window.setTimeout(() => { if (snapReq === req) snapReq = null; resolve(); }, opts?.preview ? 2000 : 15000);
+          const req = {
+            t, w, h, frames: 0, deadline: performance.now() + (opts?.preview ? 250 : 5000),
+            done: (cv: HTMLCanvasElement) => { window.clearTimeout(fallback); c.drawImage(cv, 0, 0, w, h); resolve(); },
+          };
+          snapReq = req;
+        });
+        const p = drawChain.then(run);
+        drawChain = p.catch(() => undefined);
+        return p;
+      },
       // Picture-in-picture while the map is shown: its last rendered frame (preserveDrawingBuffer).
       live: (c, w, h) => {
         const cv = viewer?.scene.canvas;
