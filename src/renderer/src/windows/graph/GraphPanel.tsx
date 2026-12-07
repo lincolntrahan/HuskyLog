@@ -1,3 +1,4 @@
+import { usePanelCfg } from '../usePanelCfg';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../../overlay/OverlayLayer';
@@ -45,6 +46,17 @@ function toMasterTime(stream: string, d0: LoadedChannel | null): LoadedChannel |
   return out;
 }
 
+/** A line moved in time by its `shift` (overlaying another flight aligned on an event). */
+const shiftedCache = new WeakMap<LoadedChannel, { s: number; out: LoadedChannel }>();
+function shifted(d: LoadedChannel | null, s: number): LoadedChannel | null {
+  if (!d || !s) return d;
+  const hit = shiftedCache.get(d);
+  if (hit && hit.s === s) return hit.out;
+  const out = { ...d, t: d.t.map((x) => x + s) };
+  shiftedCache.set(d, { s, out });
+  return out;
+}
+
 export interface ResolvedSeries {
   cfg: SeriesCfg; ref: ChannelRef; key: string; data: LoadedChannel | null;
   missing: boolean; isExpr: boolean; error?: string; axis: 'left' | 'right'; label: string;
@@ -53,11 +65,7 @@ export interface ResolvedSeries {
 const AXIS = '#8a94a3', GRID = '#2a313b', PLAYHEAD = '#ffcc00';
 
 export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphCfg; overlays?: OverlayItem[] }>) {
-  const [cfg, setCfgState] = useState<GraphCfg>(params?.graph ?? DEFAULT_GRAPH);
-  const setCfg = useCallback((next: GraphCfg) => {
-    setCfgState(next);
-    api.updateParameters({ graph: next });
-  }, [api]);
+  const [cfg, setCfg] = usePanelCfg<GraphCfg>(api, 'graph', params?.graph ?? DEFAULT_GRAPH);
 
   // Lines from a log removed on the Import tab go with it.
   const removed = useRemoved((s) => s.ids);
@@ -91,7 +99,7 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
       const ref = { stream: s.stream ?? primary?.id ?? '', id: s.id };
       // Expression results depend on named-expression edits, so the version is part of the key.
       const key = s.kind === 'expr' ? `${ref.stream}|expr|${s.id}|${s.unit ?? ''}|v${exprVersion}` : refKey(ref);
-      const data = toMasterTime(ref.stream, loaded[key] ?? null);
+      const data = shifted(toMasterTime(ref.stream, loaded[key] ?? null), s.shift ?? 0);
       if (s.visible && data && !units.includes(data.unit)) units.push(data.unit);
       return { s, ref, key, data };
     });
@@ -103,7 +111,8 @@ export function GraphPanel({ api, params }: IDockviewPanelProps<{ graph?: GraphC
       const streamName = multi ? `${logs.logs[ref.stream]?.name ?? '?'}: ` : '';
       const ready = !!ref.stream && logs.logs[ref.stream]?.status === 'ready';
       const isExpr = s.kind === 'expr';
-      const label = isExpr ? `ƒ ${s.name || s.id}` : `${s.id}${data?.info?.label ? ` (${data.info.label})` : ''}`;
+      const shift = s.shift ? ` (${s.shift > 0 ? '+' : ''}${+s.shift.toFixed(3)} s)` : '';
+      const label = (isExpr ? `ƒ ${s.name || s.id}` : `${s.id}${data?.info?.label ? ` (${data.info.label})` : ''}`) + shift;
       return {
         cfg: s, ref, key, data, axis, isExpr,
         error: errors[key],

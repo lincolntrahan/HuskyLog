@@ -13,6 +13,8 @@ export interface SeriesCfg {
   color: string;
   axis: 'auto' | 'left' | 'right';
   visible: boolean;
+  /** Seconds added to the line's times: overlays another flight aligned on an event. */
+  shift?: number;
 }
 
 export interface GraphCfg {

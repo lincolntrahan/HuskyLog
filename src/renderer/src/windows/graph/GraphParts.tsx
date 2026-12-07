@@ -7,7 +7,7 @@ import { requirements } from '@core/expr/evaluate';
 import { useExpressions } from '../../data/expressions';
 
 /** Named expressions used (directly or indirectly) by a graph's expression series. */
-function namedUsedBy(cfg: GraphCfg): Record<string, string> {
+export function namedUsedBy(cfg: GraphCfg): Record<string, string> {
   const all = useExpressions.getState().named;
   const out: Record<string, string> = {};
   for (const s of cfg.series) {

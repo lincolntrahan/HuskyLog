@@ -4,6 +4,8 @@ import { create } from 'zustand';
 import { provideMissing, saveSession, sessionName, useSession } from '../data/workspace';
 import { estimatePack, packAndGo, trimBasis, type PackEstimate, type PackPhase, type VideoMode } from '../pack/packer';
 import { checkForUpdatesNow } from './Updates';
+import { ClaudeDialog, setClaudeEnabled, useClaudeUi } from './ClaudeControl';
+import { useClaude } from '../agent';
 
 /**
  * File menu (DESIGN §11): New, Open, Save, Save As, Pack & Go, plus the
@@ -45,6 +47,7 @@ const usePackUi = create<{ open: boolean }>(() => ({ open: false }));
 export function FileMenu() {
   const [menu, setMenu] = useState(false);
   const s = useSession();
+  const claudeOn = useClaude((c) => c.enabled);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,6 +80,9 @@ export function FileMenu() {
           <div className="menu-sep" />
           {item('Pack & Go…', '', () => usePackUi.setState({ open: true }), 'One file with the logs, videos and maps of this session, to open on another computer')}
           <div className="menu-sep" />
+          {item(`${claudeOn ? '✓ ' : ''}Allow Claude to control HuskyLog`, '', () => void setClaudeEnabled(!claudeOn), 'Lets Claude (Claude Code or Claude Desktop) drive this window through MCP')}
+          {item('Connect Claude…', '', () => useClaudeUi.setState({ open: true }), 'How to add HuskyLog to Claude Code or Claude Desktop')}
+          <div className="menu-sep" />
           {item('Check for updates…', '', () => void checkForUpdatesNow(), 'Looks for a newer HuskyLog on GitHub')}
         </div>
       )}
@@ -85,6 +91,7 @@ export function FileMenu() {
       </span>
       <AskSaveDialog />
       <PackDialog />
+      <ClaudeDialog />
       {s.error && (
         <div className="toast err" role="alert">
           {s.error} <button onClick={() => useSession.setState({ error: null })}>×</button>

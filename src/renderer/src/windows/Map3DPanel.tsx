@@ -1,3 +1,4 @@
+import { usePanelCfg } from './usePanelCfg';
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
@@ -53,8 +54,7 @@ function areasCover(areas: MapArea[], b: BBox): boolean {
 
 export function Map3DPanel({ api, params }: IDockviewPanelProps<{ map?: MapCfg; overlays?: OverlayItem[] }>) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [cfg, setCfgState] = useState<MapCfg>(params?.map ?? { camera: 'free', alt: 'relative' });
-  const setCfg = (c: MapCfg) => { setCfgState(c); api.updateParameters({ map: c }); };
+  const [cfg, setCfg] = usePanelCfg<MapCfg>(api, 'map', params?.map ?? { camera: 'free', alt: 'relative' });
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const { areas, reload: reloadAreas } = useMapAreas();

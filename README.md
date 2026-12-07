@@ -21,6 +21,26 @@ update** (it asks to save first). If you ignore it, the update installs the
 next time you close HuskyLog. **File → Check for updates…** checks on demand.
 The app's windows never go online; only this check does, from the main process.
 
+## Claude control (MCP)
+
+Claude (Claude Code or Claude Desktop) can drive HuskyLog: load logs and
+videos, sync them, build graphs and overlays, analyse flights, and export
+CSV, video and packs. It works in the open HuskyLog window, so you can watch
+and take over. Design: [docs/MCP.md](docs/MCP.md).
+
+1. In HuskyLog: **File → Allow Claude to control HuskyLog** (off by default).
+2. **File → Connect Claude…** shows the exact setup for this computer:
+   - **Claude Code:** run the command it shows once, for example
+     `claude mcp add --scope user huskylog -- "C:\Users\you\AppData\Local\Programs\HuskyLog\HuskyLog.exe" --mcp`.
+   - **Claude Desktop:** paste the JSON it shows into
+     `claude_desktop_config.json` (Settings → Developer → Edit Config), then
+     restart Claude.
+
+Claude starts HuskyLog itself if it isn't open. It talks to HuskyLog over a
+local pipe with no network port. It never replaces an existing file or
+discards unsaved work unless told to. The status bar shows when Claude is
+connected and what it is doing.
+
 ## Release a new version
 
 ```bash
@@ -60,6 +80,7 @@ npm run gen:syncvideo && npm run e2e:phase4   # video import + Sync tab (synthet
 npm run e2e:phase5                     # overlays, video zoom, pop-outs, monitor memory
 npm run e2e:phase6                     # workspaces, Pack & Go (all modes), "laptop B"
 npm run e2e:phase7                     # MP4 / GIF export (decodes the output back)
+npm run e2e:mcp                        # Claude control over the --mcp bridge (log + synthetic clip)
 ```
 
 `e2e` drives the built app with Playwright and writes screenshots to `.e2e/`.

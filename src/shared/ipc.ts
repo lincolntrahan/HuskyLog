@@ -49,7 +49,7 @@ export interface MapProgress {
   finished: boolean; cancelled: boolean; error?: string;
 }
 
-export interface HuskyLogApi extends WorkspaceApi, UpdateApi {
+export interface HuskyLogApi extends WorkspaceApi, UpdateApi, McpApi {
   /** Native "open files" dialog. Each chosen file is allow-listed for hl-file://. */
   openFiles(): Promise<OpenedFile[]>;
   /** App version and runtime info, for the about box and diagnostics. */
@@ -195,3 +195,37 @@ export interface UpdateApi {
   onUpdateStatus(cb: (s: UpdateStatus) => void): () => void;
 }
 export const UPDATE_IPC = { get: 'update:get', check: 'update:check', install: 'update:install', status: 'update:status' } as const;
+
+// ---- Claude (MCP) control (docs/MCP.md) ----
+export interface McpContent { type: 'text'; text: string }
+export interface McpImage { type: 'image'; data: string; mimeType: string }
+export interface McpCallResult {
+  content: (McpContent | McpImage)[];
+  isError?: boolean;
+  /** Screenshot request: main captures this window/rect and prepends the image. */
+  capture?: { href?: string; rect?: { x: number; y: number; width: number; height: number }; width?: number };
+}
+export interface McpState {
+  enabled: boolean;
+  clients: number;
+  /** Tool running now. */
+  busy: string | null;
+  last: { tool: string; ok: boolean; at: number } | null;
+  pipe?: string;
+  /** Command that starts the bridge (for the setup dialog). */
+  command?: string[];
+}
+export interface McpApi {
+  mcpState(): Promise<McpState>;
+  mcpSetEnabled(on: boolean): Promise<McpState>;
+  onMcpState(cb: (s: McpState) => void): () => void;
+  /** Tool calls from the host; reply with mcpResult. */
+  onMcpCall(cb: (call: { id: number; name: string; args: Record<string, unknown> }) => void): () => void;
+  mcpResult(id: number, result: McpCallResult): void;
+  /** The session is up (after start or a reload): the host may send calls. */
+  mcpReady(): void;
+}
+export const MCP_IPC = {
+  getState: 'mcp:get-state', setEnabled: 'mcp:set-enabled', state: 'mcp:state',
+  call: 'mcp:call', result: 'mcp:result', ready: 'mcp:ready',
+} as const;

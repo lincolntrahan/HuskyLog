@@ -123,9 +123,15 @@ export function provideMissing(id: string, f: OpenedFile): void {
 
 export async function saveSession(asNew = false): Promise<boolean> {
   const s = useSession.getState();
+  return saveSessionTo(asNew || s.kind === 'none' ? null : s.path);
+}
+
+/** Saves to `path` (null: the Save As dialog). Used by Ctrl+S and by Claude (workspace_save). */
+export async function saveSessionTo(path: string | null): Promise<boolean> {
+  const s = useSession.getState();
   const ws = captureWorkspace();
   try {
-    const r = await window.huskylog.saveWorkspace(stringifyWorkspace(ws), saveStreams(ws), asNew || s.kind === 'none' ? null : s.path, { kind: s.kind, path: s.path });
+    const r = await window.huskylog.saveWorkspace(stringifyWorkspace(ws), saveStreams(ws), path, { kind: s.kind, path: s.path });
     if (!r) return false;
     useSession.setState({ kind: r.kind, path: r.path, savedKey: contentKey(captureWorkspace()), dirty: false, error: null });
     void window.huskylog.setDirty(false);

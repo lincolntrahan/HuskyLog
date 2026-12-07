@@ -1582,3 +1582,52 @@ arranges windows now. Saved ones are dropped when a workspace opens. Its
 
 `e2e-pip-sync` became `e2e-sync`; its last check confirms the widget types are
 readout, horizon and pilot sticks.
+
+## Appendix S. Claude control over MCP (2026-12-07)
+
+**What:** Claude Code and Claude Desktop can drive the running app through 57
+MCP tools. They cover every workflow: import, sync, analysis, windows and
+overlays, CSV, video export, workspace and pack, and maps. Extras an agent
+needs:
+- flight overview;
+- onset finding and audio envelopes;
+- video frame contact sheets;
+- condition intervals and bulk stats;
+- multi-log comparison;
+- screenshots and window renders.
+
+Full design and tool list: [MCP.md](MCP.md).
+
+**How:**
+- `HuskyLog.exe --mcp` is a stdio bridge. `src/main/index.ts` now only picks
+  between the bridge and the app, which moved to `app.ts` (a second main
+  entry in `electron.vite.config.ts`).
+- The bridge answers `initialize` and `tools/list` itself. It starts the app
+  only for a `tools/call`, and reaches it over a per-user named pipe.
+- Main checks paths and captures screenshots. The renderer's `agent/` runs
+  each tool against the same stores the UI uses.
+- Opt-in (File menu, off by default), with a status-bar indicator. There is
+  no network port.
+
+**Changed for it:**
+- Window configs follow `onDidParametersChange` (`usePanelCfg`). A config set
+  from outside (by Claude) is applied live.
+- Graph lines have an optional `shift` (seconds, shown as "(+x s)"), so two
+  flights can be overlaid aligned on an event.
+- `saveSessionTo(path)` saves without a dialog.
+- `addWindow` takes params, title and position.
+- `allowExportTarget` / `isDirty` are exported from `workspaceService`.
+
+**Found:** in Electron's main process on Windows, `process.stdin` ends at once
+without delivering data. The bridge reads fd 0 with `fs.createReadStream`
+instead.
+
+**Verified:**
+- `core/agent/agent.test.ts`: 9 tests for anchors, ranges, intervals,
+  crossings and onsets.
+- `scripts/e2e-mcp.mjs`: 46 checks through the real bridge. Highlights:
+  - the bridge launches the app;
+  - the sync solves to the clip's truth (scale and offset);
+  - the render at `event:Wave` shows the right frame;
+  - a 4 s MP4 export finishes as a job;
+  - a workspace saves, clears and reopens with its windows.
