@@ -83,11 +83,11 @@ export function ImportTab() {
                       {jobs[id] ? <CompressStatus id={id} /> : v.status === 'ready' && (i?.supported ? <span className="ok">Ready · sync it on the Sync tab</span> : <span className="err">This computer can't decode {i?.codec}</span>)}
                       {v.status === 'error' && <span className="err">{v.error}</span>}
                     </td>
-                    <td className="row-actions">
+                    <td className="row-actions"><div>
                       {v.status === 'ready' && i?.supported && <button onClick={() => setAdjusting(id)} title="Rotate, mirror, straighten or crop this video" aria-label={`Adjust ${id}`}>Adjust…</button>}
                       {v.status === 'ready' && i?.supported && !(jobs[id]?.status === 'running' || jobs[id]?.status === 'queued') && <button onClick={() => setCompressing(id)} title="Make a smaller copy for sharing workspaces" aria-label={`Compress ${id}`}>Compress…</button>}
                       {v.status !== 'loading' && <RemoveStreamButton id={id} />}
-                    </td>
+                    </div></td>
                   </tr>
                 );
               })}
