@@ -329,7 +329,9 @@ button.danger { background: #c94848; border-color: #c94848; }
 button.danger:hover { background: #d95858; }
 
 /* Adjust video dialog */
-.row-actions { white-space: nowrap; display: flex; gap: 4px; align-items: center; }
+/* The cell stays a table cell (its border lines up with the row); the buttons are laid out inside it. */
+.row-actions { white-space: nowrap; width: 1%; }
+.row-actions > div { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
 .modal.adjust { width: auto; max-width: min(720px, 96vw); }
 .adjust-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .adjust-tools label { display: inline-flex; gap: 6px; align-items: center; }
