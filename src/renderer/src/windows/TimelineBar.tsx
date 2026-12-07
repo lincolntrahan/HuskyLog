@@ -4,6 +4,7 @@ import { useLogs } from '../data/logs';
 import { fmtTime, timeDomain, useTimeline } from '../data/timeline';
 import { stepReview } from '../data/step';
 import { StepButtons } from '../ui/StepButtons';
+import { MarkerButtons, MarkerFlags } from './Markers';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4, 8];
 
@@ -57,9 +58,11 @@ export function TimelineBar() {
       <span className="mono time">{fmtTime(t)}</span>
       <div ref={wrapRef} className="scrub-wrap" onMouseDown={onDown} onContextMenu={(e) => e.preventDefault()} title="Drag to scrub · right-drag to crop the workspace to a time range">
         <input type="range" min={a} max={b} step={0.01} value={Math.min(b, Math.max(a, t))} onChange={(e) => setT(Number(e.target.value))} aria-label="Playhead" className="scrub" />
+        <MarkerFlags a={a} b={b} />
         {band}
       </div>
       <span className="mono muted">{fmtTime(b)}</span>
+      <MarkerButtons />
       {crop && (
         <span className="crop-pill" title="Every window shows only this time range (right-drag on a timeline or graph to change it)">
           Cropped {fmtTime(crop[0])} → {fmtTime(crop[1])}

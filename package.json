@@ -36,7 +36,8 @@
     "e2e:presets": "node scripts/e2e-presets.mjs",
     "e2e:sync": "node scripts/e2e-sync.mjs",
     "e2e:export": "node scripts/e2e-export-tab.mjs",
-    "e2e:mcp": "node scripts/e2e-mcp.mjs"
+    "e2e:mcp": "node scripts/e2e-mcp.mjs",
+    "e2e:notes": "node scripts/e2e-notes.mjs"
   },
   "devDependencies": {
     "@cesium/core": "^0.1.1",

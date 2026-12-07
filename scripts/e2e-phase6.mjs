@@ -231,8 +231,8 @@ try {
   await main.waitForFunction(() => !window.__hl.workspace.useSession.getState().dirty, null, { timeout: 15000 });
   check('Ctrl+S saves back into the open pack', (await S(main)).kind === 'hlpack' && listZip(packs.reencode).filter((n) => n === 'workspace.hlws').length === 1);
   // Fire and forget: opening reloads the page, which can beat the reply.
-  await main.evaluate((p) => { void window.huskylog.openWorkspace(p); }, packs.reencode);
-  await sleep(500);
+  await main.evaluate((p) => { window.__old = true; void window.huskylog.openWorkspace(p); }, packs.reencode);
+  await main.waitForFunction(() => !window.__old, null, { timeout: 60000 });
   await waitSession(main, packs.reencode);
   const back = await main.evaluate((n) => ({ e: window.__hl.expressions.getState().named[n], all: Object.keys(window.__hl.expressions.getState().named), url: window.__hl.media.getState().videos[window.__hl.media.getState().order[0]].url }), exprName);
   check('the change is in the pack after reopening; media untouched', back.e === 'GPS.Spd * 3.6' && back.url === offsetBefore);

@@ -6,6 +6,7 @@ import { loadExpression, useExpressions } from '../data/expressions';
 import { useMedia, type VideoStream } from '../data/media';
 import { localToMaster, masterToLocal, useSync } from '../data/sync';
 import { timeDomain, useTimeline } from '../data/timeline';
+import { useNotes } from '../data/notes';
 
 /** Shared helpers for the MCP tools (docs/MCP.md). */
 
@@ -118,6 +119,7 @@ export function timeContext(stream?: string, time: 'master' | 'local' = 'master'
     armed: (sum?.armed ?? []).map(([a, b]) => [conv(a), conv(b)] as [number, number]),
     modes: (sum?.modes ?? []).map((m) => ({ t0: conv(m.t0), t1: conv(m.t1), name: m.name })),
     events,
+    marks: useNotes.getState().marks.map((m) => ({ name: m.name, t: time === 'master' || !log ? m.t : masterToLocal(log.id, m.t) })),
     selection: toLocal(tl.range),
     crop: toLocal(tl.crop),
   };

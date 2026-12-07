@@ -17,6 +17,8 @@ type Tool = (a: Args) => Promise<McpCallResult>;
 
 const TOOLS: Record<string, Tool> = {
   session: windows.session,
+  flight_summary: windows.flightSummary,
+  timeline_markers: windows.timelineMarkers,
   set_tab: windows.setTab,
   screenshot: windows.screenshot,
   add_files: streams.addFiles,

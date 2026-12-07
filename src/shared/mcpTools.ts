@@ -35,7 +35,7 @@ const obj = (properties: Record<string, Schema>, required: string[] = [], descri
 });
 const anyObj = (description: string): Schema => ({ type: 'object', description, additionalProperties: true });
 
-const TIME_DOC = 'seconds (number), "m:ss.sss", or an anchor: start, end, armed[#n], disarmed[#n], mode:NAME[#n], mode:NAME[#n].end, event:NAME (sync event), with an optional +/- offset in seconds, e.g. "armed#1+30"';
+const TIME_DOC = 'seconds (number), "m:ss.sss", or an anchor: start, end, armed[#n], disarmed[#n], mode:NAME[#n], mode:NAME[#n].end, event:NAME (sync event), marker:NAME[#n] (timeline marker), with an optional +/- offset in seconds, e.g. "armed#1+30"';
 const TIME: Schema = { type: ['number', 'string'], description: `Time: ${TIME_DOC}.` };
 const RANGE: Schema = {
   anyOf: [
@@ -73,7 +73,7 @@ const SERIES_SPEC: Schema = {
 
 const OVERLAY_ITEM = obj({
   id: str('Existing overlay id (update) — omit for new ones.'),
-  kind: en(['readout', 'adi', 'sticks'], 'readout: lines of values; adi: artificial horizon; sticks: pilot sticks from RCIN.'),
+  kind: en(['readout', 'adi', 'sticks', 'marker'], 'readout: lines of values; adi: artificial horizon; sticks: pilot sticks from RCIN; marker: nearest named timeline marker, blank when none is close.'),
   rect: obj({ x: num('0–1'), y: num('0–1'), w: num('0–1'), h: num('0–1') }, [], 'Box, normalised to the window (video: to the picture).'),
   lines: arr(obj({
     source: str('Channel, expression, or @mode / @armed / @time (master) / @local (stream time).'),
@@ -91,11 +91,30 @@ const OVERLAY_ITEM = obj({
   aux: bool('Sticks: show channel 5–8 sliders.'),
   values: bool('Sticks: print PWM values.'),
   flipElevator: bool('Sticks: elevator forward = high PWM.'),
+  within: num('Marker: show it within this many seconds of a timeline marker (default 5).'),
 });
 
 const JOB_NOTE = 'Returns a job id at once; follow it with job_status (wait_s blocks up to that long).';
 
 export const TOOLS: ToolDef[] = [
+  // ---------------------------------------------------------------- notes on the flight
+  {
+    name: 'flight_summary',
+    description: 'Read or write the flight summary: markdown text the user sees (Summary button and Summary window), saved with the workspace and included in packs. op get returns it; set replaces it (text "" clears it); append adds a paragraph at the end. It is the user\'s write-up: read it before changing it, and prefer append unless asked to rewrite. Save the workspace to keep it.',
+    inputSchema: obj({
+      op: en(['get', 'set', 'append'], 'Default get.'),
+      text: str('Markdown: headings, bold, italic, lists, task lists, tables, quotes, code, links. HTML is shown as text and images are not shown.'),
+    }),
+  },
+  {
+    name: 'timeline_markers',
+    description: 'Named markers on the Review timeline (points of interest such as "Gust" or "Motor cut"), saved with the workspace and packs. Not the sync markers (set_marker). list; add (each: name, time — default the playhead); update (each: id plus name and/or time); remove (ids). Times are master seconds. Use "marker:NAME" as a time anchor in other tools. To show the nearest marker on a window, add an overlay of kind "marker".',
+    inputSchema: obj({
+      op: en(['list', 'add', 'update', 'remove'], 'Default list.'),
+      markers: arr(obj({ id: str('Marker id (update).'), name: str('Marker name.'), time: TIME }), 'Markers to add or update.'),
+      ids: arr({ type: 'string' }, 'Marker ids to remove.'),
+    }),
+  },
   // ---------------------------------------------------------------- session
   {
     name: 'session', readOnly: true,
@@ -329,14 +348,14 @@ export const TOOLS: ToolDef[] = [
   // ---------------------------------------------------------------- windows
   {
     name: 'list_windows', readOnly: true,
-    description: 'Review windows: id, type (map3d, video, graph, messages, params, adi), title, where (grid, floating, popout), whether visible, config (graph lines, map camera, …) and overlays.',
+    description: 'Review windows: id, type (map3d, video, graph, messages, params, adi, summary), title, where (grid, floating, popout), whether visible, config (graph lines, map camera, …) and overlays.',
     inputSchema: obj({}),
   },
   {
     name: 'add_window',
-    description: 'Add a Review window. type: graph, map3d, video, adi (horizon), messages, params. Optional config (as configure_window), position next to another window, float or pop out. Returns its id.',
+    description: 'Add a Review window. type: graph, map3d, video, adi (horizon), messages, params, summary (the flight summary). Optional config (as configure_window), position next to another window, float or pop out. Returns its id.',
     inputSchema: obj({
-      type: en(['graph', 'map3d', 'video', 'adi', 'messages', 'params'], 'Window type'),
+      type: en(['graph', 'map3d', 'video', 'adi', 'messages', 'params', 'summary'], 'Window type'),
       config: anyObj('Initial config, as configure_window.'),
       title: str('Tab title.'),
       next_to: str('Window id to place it beside.'),
@@ -529,6 +548,7 @@ export const MCP_INSTRUCTIONS = `HuskyLog reviews ArduPilot flight tests: DataFl
 - Items are channels (ATT.Roll, IMU[1].AccZ), named expressions or any expression; prefix log2: for another log.
 - Analyse with data tools (flight_overview, stats, get_series, find_intervals, value_at, compare) — they are cheaper than screenshots. Build windows (add_window, configure_window, graph_series, overlays) when the user should see something, then check with screenshot or render_window.
 - Sync: find_onsets / audio_envelope / video_frames to find events, set_marker to place them, get_sync to read residuals (aim for < 1 frame).
+- Write-ups: flight_summary holds the markdown summary of the flight; timeline_markers names moments on the timeline (not the sync markers).
 - Long jobs (run_export, pack, compress_video, map download) return a job id: job_status with wait_s.
 - Output paths must be absolute; existing files are never replaced unless overwrite is true. Unsaved work is never discarded unless discard is true.`;
 

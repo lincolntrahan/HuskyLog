@@ -178,6 +178,33 @@ try {
   check('render_window PNG', !r.isError && existsSync(png) && statSync(png).size > 10_000, brief(r));
   if (r.images[0]) saveImage(r.images[0], 'mcp-render.jpg');
 
+  // ---------------------------------------------------------------- summary and timeline markers
+  r = await call('timeline_markers', { op: 'add', markers: [{ name: 'Wave seen', time: 'event:Wave' }, { name: 'Spare', time: 'event:Wave+60' }] });
+  const [m1, m2] = r.json?.markers ?? [];
+  check('timeline_markers add', !r.isError && r.json?.markers?.length === 2 && Math.abs(m1.t - truth.events.Wave) < 0.1, brief(r));
+  r = await call('timeline_markers', { op: 'update', markers: [{ id: m1?.id, name: 'Wave' }] });
+  check('timeline_markers update', !r.isError && r.json?.markers?.[0]?.name === 'Wave', brief(r));
+  r = await call('timeline_markers', { op: 'remove', ids: [m2?.id, 'nope'] });
+  check('a bad id removes nothing', r.isError && /No marker/.test(r.text), brief(r));
+  r = await call('timeline_markers', { op: 'remove', ids: [m2?.id] });
+  check('timeline_markers remove', !r.isError && r.json?.markers?.length === 1, brief(r));
+  r = await call('playback', { seek: 'marker:Wave+2' });
+  check('marker:NAME works as a time anchor', !r.isError && Math.abs(r.json?.playhead - m1.t - 2) < 0.01, brief(r));
+  r = await call('overlays', { window: vw, op: 'add', items: [{ kind: 'marker', within: 3 }] });
+  check('overlays add marker widget', !r.isError && r.json?.overlays?.some((o) => o.kind === 'marker' && o.within === 3), brief(r));
+  r = await call('screenshot', { window: vw, width: 900 });
+  if (r.images[0]) saveImage(r.images[0], 'mcp-marker.jpg');
+  r = await call('flight_summary', { op: 'set', text: '# Test flight' });
+  check('flight_summary set', !r.isError && r.json?.summary === '# Test flight', brief(r));
+  r = await call('flight_summary', { op: 'append', text: '- Wave at the marker' });
+  check('flight_summary append', !r.isError && r.json?.summary === '# Test flight\n\n- Wave at the marker', brief(r));
+  r = await call('add_window', { type: 'summary' });
+  check('add_window summary', !r.isError && !!r.json?.added?.id, brief(r));
+  r = await call('screenshot', { window: r.json?.added?.id, width: 700 });
+  if (r.images[0]) saveImage(r.images[0], 'mcp-summary.jpg');
+  r = await call('session');
+  check('session reports the summary and markers', r.json?.flight_summary_chars > 0 && r.json?.timeline_markers?.length === 1, brief(r));
+
   // ---------------------------------------------------------------- video export
   r = await call('set_export_plan', { windows: [vw, g], layout: 'grid', range: ['event:Prop start', 'event:Prop start+4'], res: '720p', fps: 30 });
   check('set_export_plan', !r.isError, brief(r));
@@ -204,6 +231,9 @@ try {
   check('workspace_open restores streams', !r.isError && r.json?.logs?.length === 1 && r.json?.videos?.length === 1, brief(r));
   r = await call('list_windows', {});
   check('windows restored', r.text.includes(g), brief(r));
+  r = await call('flight_summary', {});
+  const kept = await call('timeline_markers', {});
+  check('summary and markers restored', r.json?.summary?.startsWith('# Test flight') && kept.json?.markers?.[0]?.name === 'Wave', brief(r));
 } catch (e) {
   failed++;
   console.log('FAIL  harness', e);

@@ -2,7 +2,8 @@ import { SourceMenu } from '../ui/SourceMenu';
 import { PresetBar } from './PresetBar';
 import { isValidFormat } from '@core/overlay/format';
 import { useLogs } from '../data/logs';
-import { convertWidget, useOverlays, WIDGET_TYPES, type OverlayItem, type ReadoutLine } from './model';
+import { useNotes } from '../data/notes';
+import { convertWidget, DEFAULT_MARKER_WITHIN, useOverlays, WIDGET_TYPES, type OverlayItem, type ReadoutLine } from './model';
 import { lineValue, streamOf } from './values';
 import { useTimeline } from '../data/timeline';
 
@@ -12,6 +13,7 @@ export function OverlayEditor({ win, item, side }: { win: string; item: OverlayI
   const patch = (p: Partial<OverlayItem>) => useOverlays.getState().patch(win, item.id, p);
   const logs = useLogs();
   const t = useTimeline((s) => s.t);
+  const marks = useNotes((s) => s.marks.length);
   const stream = streamOf(item);
   const lines = item.lines ?? [];
   const setLine = (i: number, p: Partial<ReadoutLine>) => patch({ lines: lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
@@ -27,7 +29,7 @@ export function OverlayEditor({ win, item, side }: { win: string; item: OverlayI
         </label>
         <button title="Delete widget (Del)" onClick={() => useOverlays.getState().remove(win, item.id)}>Delete</button>
       </div>
-      {ready.length > 1 && (
+      {ready.length > 1 && item.kind !== 'marker' && (
         <label>Log <select value={stream ?? ''} onChange={(e) => patch({ stream: e.target.value })}>
           {ready.map((id) => <option key={id} value={id}>{logs.logs[id]!.name}</option>)}
         </select></label>
@@ -105,6 +107,19 @@ export function OverlayEditor({ win, item, side }: { win: string; item: OverlayI
             <label className="chk" title="ArduPilot expects the elevator stick forward to give a low PWM. Tick this if the dot moves opposite to the stick."><input type="checkbox" checked={!!item.flipElevator} onChange={(e) => patch({ flipElevator: e.target.checked })} aria-label="Flip elevator" /> Flip elevator</label>
           </div>
           <div className="muted small">From the log's RC input (RCIN), calibrated with its RCn_MIN/TRIM/MAX/REVERSED and mapped with RCMAP_* (AETR by default).</div>
+        </>
+      )}
+      {item.kind === 'marker' && (
+        <>
+          <div className="oe-row">
+            <label title="The widget appears while the playhead is this close to a marker, before or after it">Show within ±
+              <input type="number" min={0} step={0.5} value={item.within ?? DEFAULT_MARKER_WITHIN} aria-label="Seconds around a marker" style={{ width: 62 }}
+                onChange={(e) => { const v = Number(e.target.value); if (e.target.value !== '' && v >= 0) patch({ within: v }); }} /> s</label>
+            <label>Align <select value={item.style.align} onChange={(e) => patch({ style: { ...item.style, align: e.target.value as 'left' } })}>
+              <option value="left">left</option><option value="center">centre</option><option value="right">right</option>
+            </select></label>
+          </div>
+          <div className="muted small">{marks ? 'Shows the closest timeline marker and its time; blank otherwise.' : 'No markers yet: add one with ＋ Marker on the timeline (or press M).'}</div>
         </>
       )}
       <div className="oe-row">

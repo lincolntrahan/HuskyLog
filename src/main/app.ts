@@ -10,6 +10,7 @@ import { flushWindowState, mainBounds, onScreen, popoutBounds, popoutKey, trackM
 import { installCloseGuard, openPathFromArgv, preloadSession, registerExportIpc, registerWorkspaceIpc } from './workspaceService';
 import { setupUpdater, startUpdater } from './updater';
 import { attachMcpWindow, startMcpHost } from './mcp/host';
+import { behindOthers, showBehind } from './backgroundWindow';
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL']; // set by electron-vite in dev
 const E2E = process.env['HUSKYLOG_E2E'] === '1';
@@ -30,7 +31,9 @@ if (E2E) app.setPath('userData', process.env['HUSKYLOG_PROFILE'] ?? join(tmpdir(
  * it running as if it were on screen.
  */
 const OFFSCREEN = process.env['HUSKYLOG_DISPLAY'] === 'offscreen';
-if (OFFSCREEN) {
+// Test windows on screen may sit behind other windows too: keep them rendering.
+const COVERED = process.env['HUSKYLOG_E2E'] === '1' && process.env['HUSKYLOG_DISPLAY'] === 'secondary';
+if (OFFSCREEN || COVERED) {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -140,7 +143,7 @@ function createMainWindow(): BrowserWindow {
   win.once('ready-to-show', () => {
     if (saved) win.setBounds(saved.bounds); // again, once the DPI of the target monitor applies
     if (saved?.maximized) win.maximize();
-    if (quiet) win.showInactive(); else win.show();
+    if (behindOthers()) showBehind(win); else if (quiet) win.showInactive(); else win.show();
   });
   trackMain(win, saved?.bounds);
   attachMcpWindow(win);
@@ -173,11 +176,14 @@ function createMainWindow(): BrowserWindow {
           ...windowChrome(), title: 'HuskyLog', width: 900, height: 600, ...placement(900, 600, 60),
           ...(prev?.bounds ?? fromLayout ?? {}),
           ...(quiet ? { focusable: false } : {}),
+          ...(behindOthers() ? { show: false } : {}),
           ...(OFFSCREEN ? { skipTaskbar: true } : {}),
           webPreferences: { backgroundThrottling: false },
         },
       };
     }
+    // Links (a flight summary) open in the system browser, never inside the app.
+    if (!sameOrigin(url) && /^(https?|mailto):/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('did-create-window', (child, { url }) => {
@@ -186,6 +192,7 @@ function createMainWindow(): BrowserWindow {
     if (prev) child.setBounds(prev.bounds); // see createMainWindow
     trackPopout(child, key.id, key.type, prev?.bounds);
     if (prev?.maximized) child.maximize();
+    if (behindOthers()) showBehind(child);
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!sameOrigin(url)) e.preventDefault();

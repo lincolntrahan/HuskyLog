@@ -90,7 +90,7 @@ sets with `configure_window` / `graph_series` shows at once.
   - a number;
   - `"m:ss.sss"`;
   - an anchor: `start`, `end`, `armed#n`, `disarmed#n`, `mode:AUTO#2`,
-    `mode:AUTO#2.end`, `event:Prop start`;
+    `mode:AUTO#2.end`, `event:Prop start`, `marker:Gust`;
   - any of these with an offset, such as `"armed#1+30"`.
 - **Ranges:** `[from, to]`, or `all`, `selection`, `crop`, `armed#n` /
   `flight#n`, `mode:X#n`. The default is the visible domain.
@@ -103,15 +103,16 @@ sets with `configure_window` / `graph_series` shows at once.
 - **Jobs:** compress, export, pack and map download return a job id.
   `job_status {job, wait_s}` blocks up to 110 s; `cancel_job` stops a job.
 
-## 3. Tools by workflow (57)
+## 3. Tools by workflow (59)
 
 | Workflow | Tools |
 |---|---|
 | Overview | `session`, `set_tab`, `screenshot` (whole app or one window, pop-outs too) |
+| Write-ups | `flight_summary` (markdown: get / set / append), `timeline_markers` (named moments: list / add / update / remove; not the sync markers) |
 | W1 Import | `add_files`, `remove_stream`, `locate_missing`, `adjust_video`, `compress_video` (job), `auto_compress` |
 | W2 Sync | `get_sync`, `sync_event`, `set_marker` (optional snap to RPM / audio edge), `remove_marker`, `set_sync_options`, `set_trim`, `find_onsets` (audio or log crossings), `audio_envelope`, `video_frames` (exact frames as a contact sheet) |
 | W3 Analysis | `log_info`, `list_channels`, `get_series`, `value_at`, `stats`, `find_intervals`, `check_expression`, `named_expressions`, `messages`, `params` (incl. changes, `.param` out), `embedded_files`, `flight_overview` |
-| W4 Windows | `list_windows`, `add_window`, `close_window`, `arrange_window` (popout, float, dock, size), `configure_window`, `graph_series` (add/remove/update/set, incl. `shift`), `graph_presets`, `overlays` (readout, horizon, sticks), `readout_presets`, `playback`, `set_selection`, `set_crop`, `render_window` (PNG at an exact time) |
+| W4 Windows | `list_windows`, `add_window`, `close_window`, `arrange_window` (popout, float, dock, size), `configure_window`, `graph_series` (add/remove/update/set, incl. `shift`), `graph_presets`, `overlays` (readout, horizon, sticks, marker), `readout_presets`, `playback`, `set_selection`, `set_crop`, `render_window` (PNG at an exact time) |
 | W5 Data export | `export_csv` (any items; fastest / fixed / union timebase) |
 | W6 Video export | `get_export_plan`, `set_export_plan`, `preview_export`, `run_export` (job) |
 | W7 Workspace | `workspace_new`, `workspace_open`, `workspace_save`, `pack_estimate`, `pack` (job) |
