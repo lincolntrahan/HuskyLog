@@ -150,7 +150,9 @@ async function composeWorkspace(wsText: string, streams: SaveStream[], wsDir: st
   const ws = parseWorkspace(wsText);
   ws.app = app.getVersion();
   ws.saved = new Date().toISOString();
-  ws.streams = await Promise.all(streams.map(async (s): Promise<WorkspaceStream> => ({ id: s.id, kind: s.kind, name: s.name, file: await refFor(s, wsDir, intoPack) })));
+  // Only the file ref is rebuilt here; the rest of a stream (adjust, original) is saved as captured.
+  const captured = new Map(ws.streams.map((s) => [s.id, s]));
+  ws.streams = await Promise.all(streams.map(async (s): Promise<WorkspaceStream> => ({ ...captured.get(s.id), id: s.id, kind: s.kind, name: s.name, file: await refFor(s, wsDir, intoPack) })));
   return ws;
 }
 
