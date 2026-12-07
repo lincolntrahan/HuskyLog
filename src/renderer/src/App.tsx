@@ -6,6 +6,7 @@ import { ReviewTab } from './tabs/ReviewTab';
 import { ExportTab } from './export/ExportTab';
 import { FileMenu } from './workspace/FileMenu';
 import { UpdateNotice } from './workspace/Updates';
+import { ClaudeStatus } from './workspace/ClaudeControl';
 
 const TABS: { id: AppTab; label: string }[] = [
   { id: 'import', label: 'Import' },
@@ -46,7 +47,7 @@ export function App() {
         <section className="pane" hidden={tab !== 'export'}><ExportTab /></section>
       </main>
       <footer className="statusbar">
-        <span className="status-left"><span>v{version}</span><UpdateNotice /></span>
+        <span className="status-left"><span>v{version}</span><UpdateNotice /><ClaudeStatus /></span>
         <span className="offline" title="All network access is blocked except explicit map downloads">
           ● Offline mode{blocked ? ` — ${blocked} request(s) blocked` : ''}
         </span>

@@ -78,10 +78,13 @@ export const whenDockReady = () => ready;
 export function syncWindowCounter(api: DockviewApi): void {
   for (const p of api.panels) { const m = /-(d+)$/.exec(p.id); if (m) counter = Math.max(counter, Number(m[1])); }
 }
-export function addWindow(api: DockviewApi, type: string) {
+export function addWindow(api: DockviewApi, type: string, opts: { params?: Record<string, unknown>; title?: string; position?: { referencePanel: string; direction: 'left' | 'right' | 'above' | 'below' | 'within' } } = {}): string {
   counter += 1;
-  api.addPanel({ id: `${type}-${counter}`, component: type, title: TITLES[type] ?? type });
+  const id = `${type}-${counter}`;
+  api.addPanel({ id, component: type, title: opts.title ?? TITLES[type] ?? type, ...(opts.params ? { params: opts.params } : {}), ...(opts.position ? { position: opts.position } : {}) });
+  return id;
 }
+export const WINDOW_TYPES = Object.keys(TITLES);
 
 export function ReviewTab() {
   const apiRef = useRef<DockviewApi | null>(null);

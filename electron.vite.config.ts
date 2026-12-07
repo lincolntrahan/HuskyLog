@@ -66,7 +66,9 @@ function csp(): Plugin {
 export default defineConfig({
   main: {
     build: {
-      rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts') } },
+      // Two entries: index (tiny: picks the app or the --mcp bridge) and app. The app
+      // stays its own file so the bridge never runs the app's start-up code.
+      rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), app: resolve(__dirname, 'src/main/app.ts') } },
     },
   },
   preload: {

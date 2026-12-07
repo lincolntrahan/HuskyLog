@@ -428,5 +428,11 @@ export function registerExportIpc(): void {
   });
 }
 
+/** Allows the renderer to write `path` (an MCP tool's output path, checked by the host). */
+export function allowExportTarget(path: string): void { exportTargets.add(resolve(path).toLowerCase()); }
+
+/** True when the session has unsaved changes (as last reported by the renderer). */
+export function isDirty(): boolean { return dirty; }
+
 /** Lets the next window close go through without the unsaved-changes prompt (update install). */
 export function allowClose(): void { forceClose = true; }

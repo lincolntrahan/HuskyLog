@@ -1,3 +1,4 @@
+import { usePanelCfg } from './usePanelCfg';
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
@@ -21,8 +22,7 @@ interface VideoCfg { stream?: string; muted: boolean; zoom?: VideoZoom }
  */
 export function VideoPanel({ api, params }: IDockviewPanelProps<{ video?: VideoCfg; overlays?: OverlayItem[] }>) {
   const media = useMedia();
-  const [cfg, setCfgState] = useState<VideoCfg>(params?.video ?? { muted: true });
-  const setCfg = (c: VideoCfg) => { setCfgState(c); api.updateParameters({ video: c }); };
+  const [cfg, setCfg] = usePanelCfg<VideoCfg>(api, 'video', params?.video ?? { muted: true });
   const sol = useSync((s) => s.solution);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);

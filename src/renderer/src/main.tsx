@@ -15,6 +15,7 @@ import { useSync } from './data/sync';
 import { loadChannel, useLogs } from './data/logs';
 import { useOverlays } from './overlay/model';
 import { startSession, workspaceDebug } from './data/workspace';
+import { installAgent } from './agent';
 
 // Cesium reads this global to find its workers/assets (served locally).
 (window as unknown as { CESIUM_BASE_URL: string }).CESIUM_BASE_URL = CESIUM_BASE_URL;
@@ -23,4 +24,4 @@ createRoot(document.getElementById('root')!).render(<App />);
 startPlaybackClock();
 // Diagnostics for the e2e harness and DevTools.
 Object.assign(window.__hl, { timeline: useTimeline, expressions: useExpressions, media: useMedia, mediaSource, videoDrawOpts, timeDomain, lineValue, removeStream, setAdjust, cornerFreeCrop, compress: useCompress, compressNow: enqueueCompress, syncStore: useSync, logs: useLogs, loadChannel, overlays: useOverlays, workspace: workspaceDebug });
-void startSession();
+void startSession().finally(installAgent);

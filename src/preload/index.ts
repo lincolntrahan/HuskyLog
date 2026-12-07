@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, UPDATE_IPC, WS_IPC, type HuskyLogApi, type MapProgress, type PackProgress, type UpdateStatus } from '../shared/ipc';
+import { IPC, MCP_IPC, UPDATE_IPC, WS_IPC, type HuskyLogApi, type MapProgress, type McpCallResult, type McpState, type PackProgress, type UpdateStatus } from '../shared/ipc';
 
 const api: HuskyLogApi = {
   openFiles: () => ipcRenderer.invoke(IPC.openFiles),
@@ -68,6 +68,21 @@ const api: HuskyLogApi = {
     ipcRenderer.on(UPDATE_IPC.status, h);
     return () => ipcRenderer.removeListener(UPDATE_IPC.status, h);
   },
+  // Claude (MCP) control
+  mcpState: () => ipcRenderer.invoke(MCP_IPC.getState),
+  mcpSetEnabled: (on) => ipcRenderer.invoke(MCP_IPC.setEnabled, on),
+  onMcpState: (cb) => {
+    const h = (_e: Electron.IpcRendererEvent, s: McpState) => cb(s);
+    ipcRenderer.on(MCP_IPC.state, h);
+    return () => ipcRenderer.removeListener(MCP_IPC.state, h);
+  },
+  onMcpCall: (cb) => {
+    const h = (_e: Electron.IpcRendererEvent, c: { id: number; name: string; args: Record<string, unknown> }) => cb(c);
+    ipcRenderer.on(MCP_IPC.call, h);
+    return () => ipcRenderer.removeListener(MCP_IPC.call, h);
+  },
+  mcpResult: (id, result: McpCallResult) => ipcRenderer.send(MCP_IPC.result, { id, result }),
+  mcpReady: () => ipcRenderer.send(MCP_IPC.ready),
 };
 
 contextBridge.exposeInMainWorld('huskylog', api);

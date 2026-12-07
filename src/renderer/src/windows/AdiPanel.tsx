@@ -1,3 +1,4 @@
+import { usePanelCfg } from './usePanelCfg';
 import { useEffect, useRef, useState } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { OverlayLayer } from '../overlay/OverlayLayer';
@@ -14,8 +15,7 @@ const ALT_OPTIONS = ['POS.RelHomeAlt', 'BARO.Alt', 'POS.Alt', 'GPS.Alt'];
 
 /** Artificial horizon window (DESIGN §7.3). Sources are configurable. */
 export function AdiPanel({ api, params }: IDockviewPanelProps<{ adi?: AdiCfg; overlays?: OverlayItem[] }>) {
-  const [cfg, setCfgState] = useState<AdiCfg>(params?.adi ?? { speed: 'ARSP.Airspeed', alt: 'POS.RelHomeAlt' });
-  const setCfg = (c: AdiCfg) => { setCfgState(c); api.updateParameters({ adi: c }); };
+  const [cfg, setCfg] = usePanelCfg<AdiCfg>(api, 'adi', params?.adi ?? { speed: 'ARSP.Airspeed', alt: 'POS.RelHomeAlt' });
   const [settings, setSettings] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
