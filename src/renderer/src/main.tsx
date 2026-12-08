@@ -1,3 +1,4 @@
+import { useNotes } from './data/notes';
 import { createRoot } from 'react-dom/client';
 import 'dockview-react/dist/styles/dockview.css';
 import './app.css';
@@ -23,5 +24,5 @@ import { installAgent } from './agent';
 createRoot(document.getElementById('root')!).render(<App />);
 startPlaybackClock();
 // Diagnostics for the e2e harness and DevTools.
-Object.assign(window.__hl, { timeline: useTimeline, expressions: useExpressions, media: useMedia, mediaSource, videoDrawOpts, timeDomain, lineValue, removeStream, setAdjust, cornerFreeCrop, compress: useCompress, compressNow: enqueueCompress, syncStore: useSync, logs: useLogs, loadChannel, overlays: useOverlays, workspace: workspaceDebug });
+Object.assign(window.__hl, { timeline: useTimeline, expressions: useExpressions, media: useMedia, mediaSource, videoDrawOpts, timeDomain, lineValue, removeStream, setAdjust, cornerFreeCrop, compress: useCompress, compressNow: enqueueCompress, syncStore: useSync, logs: useLogs, loadChannel, overlays: useOverlays, notes: useNotes, workspace: workspaceDebug });
 void startSession().finally(installAgent);

@@ -3,6 +3,8 @@
  * main (paths, hashes, packs) and renderer (capture / restore).
  */
 
+import { parseMarks, type TimeMark } from './marks';
+
 export const WORKSPACE_FORMAT = 'huskylog-workspace';
 export const WORKSPACE_VERSION = 1;
 
@@ -55,6 +57,10 @@ export interface Workspace {
   ui: { t: number; range: [number, number] | null; speed: number; tab: string; crop?: [number, number] | null };
   /** The Export tab's plan (views, range, speed zones, output settings). */
   export?: Record<string, unknown> | null;
+  /** The flight summary, as markdown. */
+  summary?: string;
+  /** Named timeline markers (master time). */
+  marks?: TimeMark[];
 }
 
 export class WorkspaceError extends Error {}
@@ -81,6 +87,8 @@ export function parseWorkspace(text: string): Workspace {
     mapAreas: w.mapAreas ?? [],
     ui: { t: w.ui?.t ?? 0, range: w.ui?.range ?? null, speed: w.ui?.speed ?? 1, tab: w.ui?.tab ?? 'review', crop: w.ui?.crop ?? null },
     export: w.export ?? null,
+    summary: typeof w.summary === 'string' ? w.summary : '',
+    marks: parseMarks(w.marks),
   };
 }
 

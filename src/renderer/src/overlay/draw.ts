@@ -1,6 +1,9 @@
 import { toPx } from '@core/overlay/rect';
 import { drawAdi, forCamera } from '../adi/drawAdi';
-import type { OverlayItem } from './model';
+import { DEFAULT_MARKER_WITHIN, type OverlayItem } from './model';
+import { nearestMark } from '@core/workspace/marks';
+import { useNotes } from '../data/notes';
+import { fmtTime } from '../data/timeline';
 import { adiState, lineValue, sticksState, streamOf } from './values';
 import { gimbals } from '@core/overlay/sticks';
 
@@ -58,6 +61,45 @@ export function drawReadout(ctx: CanvasRenderingContext2D, item: OverlayItem, x:
   ctx.restore();
 }
 
+/** What a marker widget shows at master time t: name and time, or null (blank). */
+export function markerText(item: OverlayItem, tMaster: number): { name: string; time: string } | null {
+  const m = nearestMark(useNotes.getState().marks, tMaster, item.within ?? DEFAULT_MARKER_WITHIN);
+  return m ? { name: m.name.trim() || 'Marker', time: fmtTime(m.t) } : null;
+}
+
+/**
+ * The nearest timeline marker. Nothing at all is drawn when none is close enough,
+ * except a faded sample while the widget is being edited (`preview`).
+ */
+export function drawMarkerOverlay(ctx: CanvasRenderingContext2D, item: OverlayItem, x: number, y: number, w: number, h: number, tMaster: number, preview = false): void {
+  const found = markerText(item, tMaster);
+  if (!found && !preview) return;
+  const text = found ?? { name: 'Marker name', time: fmtTime(tMaster) };
+  const st = item.style;
+  ctx.save();
+  if (!found) ctx.globalAlpha = 0.45;
+  if (st.opacity > 0) {
+    ctx.fillStyle = hexA(st.bg, st.opacity);
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, Math.min(6, h * 0.08)); ctx.fill();
+  }
+  const pad = Math.max(2, Math.min(w, h) * 0.08);
+  const iw = w - 2 * pad, ih = h - 2 * pad;
+  // Two rows, the name larger than the time; each shrinks on its own to fit the width.
+  const fit = (s: string, size: number, font: (n: number) => string) => {
+    ctx.font = font(size);
+    const need = ctx.measureText(s).width;
+    return Math.max(4, need > iw ? (size * iw) / need : size);
+  };
+  const nameFont = (n: number) => `bold ${n}px ${FONT}`, timeFont = (n: number) => `${n}px ${MONO}`;
+  const nameSize = fit(text.name, ih * 0.5, nameFont), timeSize = fit(text.time, ih * 0.36, timeFont);
+  const tx = st.align === 'left' ? x + pad : st.align === 'right' ? x + w - pad : x + w / 2;
+  ctx.textAlign = st.align; ctx.textBaseline = 'middle'; ctx.fillStyle = st.color;
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = Math.max(1, nameSize * 0.12);
+  ctx.font = nameFont(nameSize); ctx.fillText(text.name, tx, y + pad + ih * 0.29);
+  ctx.font = timeFont(timeSize); ctx.fillText(text.time, tx, y + pad + ih * 0.77);
+  ctx.restore();
+}
+
 export function drawAdiOverlay(ctx: CanvasRenderingContext2D, item: OverlayItem, x: number, y: number, w: number, h: number, tMaster: number): void {
   ctx.save();
   if (item.style.opacity > 0) { ctx.fillStyle = hexA(item.style.bg, item.style.opacity); ctx.fillRect(x, y, w, h); }
@@ -68,12 +110,13 @@ export function drawAdiOverlay(ctx: CanvasRenderingContext2D, item: OverlayItem,
 }
 
 /** Draws every overlay of a window onto ctx (w×h CSS pixels) at master time t. */
-export function drawOverlays(ctx: CanvasRenderingContext2D, w: number, h: number, items: OverlayItem[], tMaster: number): void {
+export function drawOverlays(ctx: CanvasRenderingContext2D, w: number, h: number, items: OverlayItem[], tMaster: number, editing = false): void {
   for (const it of items) {
     if ((it as { kind: string }).kind === 'pip') continue; // removed widget type (older workspaces)
     const r = toPx(it.rect, w, h);
     if (it.kind === 'readout') drawReadout(ctx, it, r.x, r.y, r.w, r.h, tMaster);
     else if (it.kind === 'sticks') drawSticksOverlay(ctx, it, r.x, r.y, r.w, r.h, tMaster);
+    else if (it.kind === 'marker') drawMarkerOverlay(ctx, it, r.x, r.y, r.w, r.h, tMaster, editing);
     else drawAdiOverlay(ctx, it, r.x, r.y, r.w, r.h, tMaster);
   }
 }

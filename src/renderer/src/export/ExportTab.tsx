@@ -6,6 +6,7 @@ import { streamSolution, useSync } from '../data/sync';
 import { fmtTime, useTimeline } from '../data/timeline';
 import { sessionName, useSession } from '../data/workspace';
 import { useOverlays } from '../overlay/model';
+import { useNotes } from '../data/notes';
 import { useApp } from '../store';
 import { frameTimes, GIF_MAX_SECONDS, layoutViews, renderComposite, runExport, viewsToPlacements, type ExportProgress, type FitMode, type LayoutKind } from './exporter';
 import { applyPreset, effectiveFormat, ensurePlanDefaults, GIF_W, outputSize, planOptions, RES, screenViews, useExportPlan, watchScreenLayout } from './plan';
@@ -115,7 +116,7 @@ export function ExportTab() {
       useTimeline.subscribe((a, b) => { if (a.t !== b.t) go(); }),
       useExportPlan.subscribe((a, b) => { if (a.views !== b.views || a.res !== b.res || a.custom !== b.custom || a.format !== b.format || a.gifW !== b.gifW) go(); }),
       useOverlays.subscribe((a, b) => { if (a.byWindow !== b.byWindow) go(); }),
-      useSync.subscribe(go), useMedia.subscribe(go),
+      useSync.subscribe(go), useMedia.subscribe(go), useNotes.subscribe((a, b) => { if (a.marks !== b.marks) go(); }),
     ];
     return () => u.forEach((f) => f());
   }, [active, pw, ph, !!progress]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -13,6 +13,7 @@ import { MessagesPanel } from '../windows/MessagesPanel';
 import { ParamsPanel } from '../windows/ParamsPanel';
 import { TimelineBar } from '../windows/TimelineBar';
 import { AdiPanel } from '../windows/AdiPanel';
+import { SummaryPanel } from '../windows/SummaryPanel';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   map3d: Map3DPanel as React.FunctionComponent<IDockviewPanelProps>,
@@ -21,9 +22,10 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   messages: MessagesPanel,
   params: ParamsPanel,
   adi: AdiPanel as React.FunctionComponent<IDockviewPanelProps>,
+  summary: SummaryPanel,
 };
 
-const TITLES: Record<string, string> = { map3d: '3D Map', video: 'Video', graph: 'Graph', messages: 'Messages', params: 'Parameters', adi: 'Horizon' };
+const TITLES: Record<string, string> = { map3d: '3D Map', video: 'Video', graph: 'Graph', messages: 'Messages', params: 'Parameters', adi: 'Horizon', summary: 'Summary' };
 
 /** Same-origin path to the empty pop-out shell (works for dev server and app://). */
 const POPOUT_URL = '/popout.html';
@@ -124,6 +126,7 @@ export function ReviewTab() {
         <button onClick={() => add('messages')}>Messages</button>
         <button onClick={() => add('params')}>Parameters</button>
         <button onClick={() => add('adi')}>Horizon</button>
+        <button onClick={() => add('summary')}>Summary</button>
         <span className="spacer" />
         <button onClick={() => useApp.getState().setTab('export')} title="Lay out the windows and export an MP4 or GIF (Export tab)">Export video…</button>
       </div>

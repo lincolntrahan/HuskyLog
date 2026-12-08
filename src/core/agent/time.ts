@@ -14,6 +14,8 @@ export interface TimeContext {
   modes: { t0: number; t1: number; name: string }[];
   /** Sync events by name (lower case) → time. */
   events: Record<string, number>;
+  /** Timeline markers in time order. */
+  marks?: { name: string; t: number }[];
   selection?: [number, number] | null;
   crop?: [number, number] | null;
 }
@@ -87,6 +89,17 @@ export function resolveSpan(spec: string, ctx: TimeContext): Span {
   throw new TimeSpecError(`Unknown span "${spec}". Use armed#n, flight#n, mode:NAME#n, selection, crop or all, or [from, to].`);
 }
 
+/** "marker:NAME" or "marker:NAME#n" (the nth marker of that name), or null if there is none. */
+function markerTime(spec: string, ctx: TimeContext): number | null {
+  if (!/^marker:/i.test(spec)) return null;
+  const rest = spec.slice(7).trim().toLowerCase();
+  const named = (name: string) => (ctx.marks ?? []).filter((m) => m.name.trim().toLowerCase() === name);
+  const exact = named(rest);
+  if (exact.length) return exact[0]!.t;
+  const { name, n } = indexed(rest);
+  return named(name)[n - 1]?.t ?? null;
+}
+
 /** One time. */
 export function resolveTime(spec: TimeSpec, ctx: TimeContext): number {
   if (typeof spec === 'number') {
@@ -95,6 +108,9 @@ export function resolveTime(spec: TimeSpec, ctx: TimeContext): number {
   }
   const c = clock(spec);
   if (c !== null) return c;
+  // A marker's own name may end in something like "-2": try the whole name first.
+  const whole = markerTime(spec.trim(), ctx);
+  if (whole !== null) return whole;
   const { base, offset } = splitOffset(spec);
   const low = base.toLowerCase();
   let t: number;
@@ -111,6 +127,10 @@ export function resolveTime(spec: TimeSpec, ctx: TimeContext): number {
     const { name, n } = indexed(base.slice(5).replace(/\.end$/i, ''));
     const sp = pick(modeSpans(ctx, name), n, `mode:${name}`);
     t = end ? sp.t1 : sp.t0;
+  } else if (low.startsWith('marker:')) {
+    const v = markerTime(base, ctx);
+    if (v === null) throw new TimeSpecError(`No timeline marker "${base.slice(7).trim()}". Markers: ${(ctx.marks ?? []).map((m) => m.name).join(', ') || 'none'}.`);
+    t = v;
   } else if (low.startsWith('event:')) {
     const name = base.slice(6).trim().toLowerCase();
     const v = ctx.events[name];

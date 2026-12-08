@@ -189,6 +189,51 @@ try {
   await main.uncheck('input[aria-label="Compress new videos"]');
   const ws = await main.evaluate(() => window.__hl.workspace.captureWorkspace().streams.filter((s) => s.kind === 'video').map((s) => ({ file: s.file.name, original: s.original?.name })));
   check('the workspace refers to the compressed copies and remembers the originals', ws.every((s) => /huskylog/.test(s.file) && s.original), JSON.stringify(ws));
+
+  // ---------------------------------------------------------------- saved files
+  // A compressed copy bakes its adjustment in, so adjust camA again: it now has both fields.
+  await main.evaluate(([id, a]) => window.__hl.setAdjust(id, a), [ids.a, { ...base, rot: 180 }]);
+  const kept = (streams) => JSON.stringify(streams.filter((s) => s.id === ids.a).map((s) => ({ rot: s.adjust?.rot, original: s.original?.name })));
+  const want = JSON.stringify([{ rot: 180, original: 'camA.mp4' }]);
+  const inStore = () => main.evaluate((id) => { const v = window.__hl.media.getState().videos[id]; return JSON.stringify([{ rot: v.adjust?.rot, original: v.original?.name }]); }, ids.a);
+  const reopen = async (p) => {
+    // Opening reloads the page, which can beat the reply: mark this page and wait for the next one.
+    await main.evaluate((x) => { window.__before = true; void window.huskylog.openWorkspace(x); }, p);
+    await main.waitForFunction((id) => !window.__before && window.__hl?.media?.getState().videos[id]?.status === 'ready' && window.__hl.workspace.useSession.getState().savedKey !== null, ids.a, { timeout: 60000 });
+  };
+  const save = async () => check('save succeeds', await main.evaluate(() => window.__hl.workspace.saveSession(false)));
+  const hlws = join(out, 'session.hlws'), pack = join(out, 'session.hlpack');
+  await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ save: p }), hlws);
+  await save();
+  const wsFile = kept(JSON.parse(readFileSync(hlws, 'utf8')).streams);
+  check('.hlws keeps the adjustment and the original of a compressed copy', wsFile === want, wsFile);
+  await reopen(hlws);
+  const wsBack = await inStore();
+  check('reopening the .hlws restores both', wsBack === want, wsBack);
+
+  // Set them again, so the pack checks don't depend on the ones above.
+  await main.evaluate(([id, a]) => {
+    window.__hl.setAdjust(id, a);
+    window.__hl.media.setState((s) => ({ videos: { ...s.videos, [id]: { ...s.videos[id], original: { name: 'camA.mp4', size: 1 } } } }));
+  }, [ids.a, { ...base, rot: 180 }]);
+  const packed = () => kept(JSON.parse(execFileSync(join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'tar.exe'), ['-xOf', pack, 'workspace.hlws'], { encoding: 'utf8' })).streams);
+  await main.click('.menu-btn');
+  await main.click('.menu-item:has-text("Pack & Go…")');
+  await main.waitForSelector('.modal.pack');
+  await main.click('.modal.pack label.radio:has-text("Full videos") input');
+  await main.waitForFunction(() => !!window.__hl.pack.getEstimate(), null, { timeout: 20000 });
+  await main.evaluate((p) => window.huskylog.e2eSetDialogPaths({ pack: p }), pack);
+  await main.click('.modal.pack button:has-text("Pack…")');
+  await main.waitForFunction(() => !!window.__hl.pack.getResult() || !!window.__hl.pack.getError(), null, { timeout: 180000 });
+  check('Pack & Go keeps both', existsSync(pack) && packed() === want, existsSync(pack) ? packed() : await main.evaluate(() => window.__hl.pack.getError()));
+  await reopen(pack);
+  await main.evaluate(() => window.__hl.timeline.getState().setRange([1, 2]));
+  await save();
+  check('saving back into the open .hlpack keeps both', packed() === want, packed());
+  await reopen(pack);
+  const packBack = await inStore();
+  check('reopening the saved .hlpack restores both', packBack === want, packBack);
+
   console.log(`  sizes: camA ${(statSync(camA).size / 1e6).toFixed(1)} MB → ${(statSync(join(out, 'camA.huskylog.mp4')).size / 1e6).toFixed(1)} MB (720p, already small); camC ${(statSync(camC).size / 1e6).toFixed(1)} MB → ${(statSync(join(out, 'camC.huskylog.mp4')).size / 1e6).toFixed(1)} MB; camB ${(statSync(camB).size / 1e6).toFixed(1)} MB → ${(statSync(join(out, 'camB.huskylog.mp4')).size / 1e6).toFixed(1)} MB`);
 } finally {
   await app.close();

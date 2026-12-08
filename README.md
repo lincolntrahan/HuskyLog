@@ -21,6 +21,15 @@ update** (it asks to save first). If you ignore it, the update installs the
 next time you close HuskyLog. **File → Check for updates…** checks on demand.
 The app's windows never go online; only this check does, from the main process.
 
+## Flight summary and timeline markers
+
+- **Summary** (top bar, Pack & Go, or a Summary window on Review) is a markdown
+  write-up of the flight. It is saved in the workspace and goes with packs.
+- **＋ Marker** on the Review timeline (or **M**) names a moment; the flags jump
+  back to it. For a label on a window or video, add a widget and pick
+  **Marker**: it shows the nearest marker and its time within the seconds you
+  set, and nothing otherwise.
+
 ## Claude control (MCP)
 
 Claude (Claude Code or Claude Desktop) can drive HuskyLog: load logs and
@@ -81,11 +90,14 @@ npm run e2e:phase5                     # overlays, video zoom, pop-outs, monitor
 npm run e2e:phase6                     # workspaces, Pack & Go (all modes), "laptop B"
 npm run e2e:phase7                     # MP4 / GIF export (decodes the output back)
 npm run e2e:mcp                        # Claude control over the --mcp bridge (log + synthetic clip)
+npm run e2e:notes                      # flight summary, timeline markers and the marker widget
 ```
 
 `e2e` drives the built app with Playwright and writes screenshots to `.e2e/`.
 Windows open on a secondary monitor when one exists, without taking focus
-(`HUSKYLOG_DISPLAY=primary` to override). Set `HUSKYLOG_EXE` to the path of a
+(`HUSKYLOG_DISPLAY=primary` to override). With one monitor they open behind your
+other windows; the taskbar icon opens the main one (phase 5's monitor-memory
+checks need two monitors). Set `HUSKYLOG_EXE` to the path of a
 packaged `HuskyLog.exe` to test the installed build instead. Test runs never
 check for updates (`HUSKYLOG_UPDATE_URL` points a build at a test feed).
 

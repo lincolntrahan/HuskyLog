@@ -96,3 +96,15 @@ describe('crossings and onsets', () => {
     expect(on[0]!.strength).toBeGreaterThan(30);
   });
 });
+
+describe('timeline marker anchors', () => {
+  const ctx = { domain: [0, 100] as [number, number], armed: [], modes: [], events: {}, marks: [{ name: 'Gust', t: 10 }, { name: 'Run-2', t: 20 }, { name: 'Gust', t: 30 }] };
+  it('resolves names, repeats, offsets and names that look like offsets', () => {
+    expect(resolveTime('marker:gust', ctx)).toBe(10);
+    expect(resolveTime('marker:Gust#2+1.5', ctx)).toBe(31.5);
+    expect(resolveTime('marker:Gust-4', ctx)).toBe(6);
+    expect(resolveTime('marker:Run-2', ctx)).toBe(20);
+    expect(resolveTime('marker:Run-2+3', ctx)).toBe(23);
+    expect(() => resolveTime('marker:Stall', ctx)).toThrow(/No timeline marker/);
+  });
+});

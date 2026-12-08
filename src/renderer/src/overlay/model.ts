@@ -26,7 +26,7 @@ export interface OverlayStyle {
 }
 export interface OverlayItem {
   id: string;
-  kind: 'readout' | 'adi' | 'sticks';
+  kind: 'readout' | 'adi' | 'sticks' | 'marker';
   rect: NRect;
   /** 'picture': rect is relative to the video picture (moves and scales with it).
    *  Absent: relative to the whole window (non-video windows, and older video
@@ -52,7 +52,10 @@ export interface OverlayItem {
   values?: boolean;
   /** Sticks: elevator stick forward gives high PWM (ArduPilot's convention is low). */
   flipElevator?: boolean;
+  /** Marker: shown while the playhead is within this many seconds of a timeline marker. */
+  within?: number;
 }
+export const DEFAULT_MARKER_WITHIN = 5;
 
 /**
  * Runs a change that only re-expresses what is already saved (e.g. converting
@@ -83,11 +86,16 @@ export function newSticks(at?: Partial<NRect>): OverlayItem {
   return { id: newId(), kind: 'sticks', rect: { x: 0.03, y: 0.62, w: 0.34, h: 0.34, ...at }, style: { ...DEFAULT_STYLE, opacity: 0.35 }, stickMode: 2, aux: true, values: false };
 }
 
+export function newMarkerWidget(at?: Partial<NRect>): OverlayItem {
+  return { id: newId(), kind: 'marker', rect: { x: 0.33, y: 0.04, w: 0.34, h: 0.12, ...at }, style: { ...DEFAULT_STYLE, align: 'center' }, within: DEFAULT_MARKER_WITHIN };
+}
+
 /** Widget types, as the widget menu lists them. */
 export const WIDGET_TYPES: { kind: OverlayItem['kind']; label: string; hint: string }[] = [
   { kind: 'readout', label: 'Readout', hint: 'Numbers from any channel or expression' },
   { kind: 'adi', label: 'Horizon', hint: 'Artificial horizon, optional speed/altitude/heading tapes' },
   { kind: 'sticks', label: 'Pilot sticks', hint: 'Stick positions (AETR) and channel 5–8 sliders' },
+  { kind: 'marker', label: 'Marker', hint: 'Name and time of the nearest timeline marker, blank when none is close' },
 ];
 
 /** A new widget (a readout until its type is changed in its menu). */
@@ -100,7 +108,7 @@ export const newWidget = (at?: Partial<NRect>): OverlayItem => newReadout(at);
  */
 export function convertWidget(item: OverlayItem, kind: OverlayItem['kind']): OverlayItem {
   if (item.kind === kind) return item;
-  const fresh = kind === 'readout' ? newReadout() : kind === 'adi' ? newAdi() : newSticks();
+  const fresh = kind === 'readout' ? newReadout() : kind === 'adi' ? newAdi() : kind === 'sticks' ? newSticks() : newMarkerWidget();
   return {
     // Same place, the new type's default size (a readout strip is too small for a horizon).
     ...fresh, ...item, kind, id: item.id,
@@ -109,6 +117,7 @@ export function convertWidget(item: OverlayItem, kind: OverlayItem['kind']): Ove
     lines: item.lines ?? fresh.lines,
     hud: item.hud ?? fresh.hud, tapes: item.tapes ?? fresh.tapes,
     stickMode: item.stickMode ?? fresh.stickMode, aux: item.aux ?? fresh.aux, values: item.values ?? fresh.values,
+    within: item.within ?? fresh.within,
   };
 }
 

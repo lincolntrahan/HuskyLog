@@ -6,6 +6,8 @@ import { estimatePack, packAndGo, trimBasis, type PackEstimate, type PackPhase, 
 import { checkForUpdatesNow } from './Updates';
 import { ClaudeDialog, setClaudeEnabled, useClaudeUi } from './ClaudeControl';
 import { useClaude } from '../agent';
+import { useNotes } from '../data/notes';
+import { SummaryField } from '../ui/SummaryField';
 
 /**
  * File menu (DESIGN §11): New, Open, Save, Save As, Pack & Go, plus the
@@ -43,11 +45,13 @@ export async function newSession(): Promise<void> {
 }
 
 const usePackUi = create<{ open: boolean }>(() => ({ open: false }));
+const useSummaryUi = create<{ open: boolean }>(() => ({ open: false }));
 
 export function FileMenu() {
   const [menu, setMenu] = useState(false);
   const s = useSession();
   const claudeOn = useClaude((c) => c.enabled);
+  const hasSummary = useNotes((n) => !!n.summary.trim());
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -89,7 +93,11 @@ export function FileMenu() {
       <span className="session-name" title={s.path ?? 'Not saved yet'}>
         {sessionName(s)}{s.kind === 'hlpack' ? ' (pack)' : ''}{s.dirty ? <span className="dirty" title="Unsaved changes"> ●</span> : null}
       </span>
+      <button className="menu-btn summary-btn" onClick={() => useSummaryUi.setState({ open: true })} title={hasSummary ? 'This flight has a summary' : 'Write a summary of this flight'}>
+        Summary{hasSummary ? <span className="has-summary" aria-label="has text"> ●</span> : null}
+      </button>
       <AskSaveDialog />
+      <SummaryDialog />
       <PackDialog />
       <ClaudeDialog />
       {s.error && (
@@ -97,6 +105,22 @@ export function FileMenu() {
           {s.error} <button onClick={() => useSession.setState({ error: null })}>×</button>
         </div>
       )}
+    </div>
+  );
+}
+
+function SummaryDialog() {
+  const open = useSummaryUi((s) => s.open);
+  if (!open) return null;
+  const close = () => useSummaryUi.setState({ open: false });
+  return (
+    <div className="modal-back" onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+      <div className="modal summary" role="dialog" aria-label="Flight summary">
+        <h3>Flight summary</h3>
+        <p className="muted">Saved with the workspace and included in Pack &amp; Go. Markdown works.</p>
+        <SummaryField />
+        <div className="modal-row"><button onClick={close}>Close</button></div>
+      </div>
     </div>
   );
 }
@@ -171,6 +195,10 @@ function PackDialog() {
           ))}
           <label className="chk"><input type="checkbox" checked={maps} onChange={(e) => setMaps(e.target.checked)} /> Include offline map areas for these flights</label>
         </fieldset>
+        <div className="pack-summary">
+          <b>Flight summary</b>
+          <fieldset disabled={!!phase}><SummaryField compact /></fieldset>
+        </div>
         <div className="pack-est">
           {estErr && <span className="err">{estErr}</span>}
           {!est && !estErr && <span className="muted">Estimating…</span>}

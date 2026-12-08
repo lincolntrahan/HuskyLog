@@ -1,6 +1,7 @@
 import { useApp } from './store';
 import { timeDomain, useTimeline } from './data/timeline';
 import { stepReview } from './data/step';
+import { addMarkAtPlayhead } from './data/notes';
 
 /**
  * Review keyboard shortcuts, installed on the main window and on every pop-out
@@ -10,6 +11,7 @@ import { stepReview } from './data/step';
  *   ← / →        step one video frame (Shift: 1 s)
  *   , / .        step one frame (Shift: 10 frames)
  *   Home / End   jump to the start / end
+ *   M            add a marker at the playhead
  */
 const installed = new WeakSet<Window>();
 
@@ -32,6 +34,9 @@ export function handleGlobalKey(e: KeyboardEvent, inPopout: boolean): void {
     e.preventDefault();
   } else if (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>') {
     stepReview('f', (e.key === '.' || e.key === '>' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    e.preventDefault();
+  } else if ((e.key === 'm' || e.key === 'M') && !e.repeat) {
+    addMarkAtPlayhead(!inPopout);
     e.preventDefault();
   } else if (e.key === 'Home') { tl.setT(a); e.preventDefault(); }
   else if (e.key === 'End') { tl.setT(b); e.preventDefault(); }

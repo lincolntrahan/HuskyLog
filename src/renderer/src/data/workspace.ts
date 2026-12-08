@@ -10,6 +10,7 @@ import { restoreSync, useSync } from './sync';
 import { restorePlan, savedPlan, type ExportPlanData } from '../export/plan';
 import { useExpressions } from './expressions';
 import { useTimeline } from './timeline';
+import { restoreNotes, useNotes } from './notes';
 import { useApp, type AppTab } from '../store';
 import { useOverlays, quietChange } from '../overlay/model';
 import { syncWindowCounter, whenDockReady } from '../tabs/ReviewTab';
@@ -60,6 +61,8 @@ export function captureWorkspace(): Workspace {
     mapAreas: [],
     ui: { t: tl.t, range: tl.range, speed: tl.speed, tab: useApp.getState().tab, crop: tl.crop },
     export: savedPlan() as unknown as Record<string, unknown>,
+    summary: useNotes.getState().summary,
+    marks: useNotes.getState().marks,
   };
 }
 
@@ -91,6 +94,7 @@ export async function applySession(session: OpenedSession): Promise<void> {
     if (f) openStream(s, f); else missing.push({ id: s.id, kind: s.kind, name: s.name, ref: s.file, adjust: s.adjust, original: s.original });
   }
   restoreSync(ws.sync);
+  restoreNotes(ws.summary ?? '', ws.marks ?? []);
   restorePlan(ws.export as Partial<ExportPlanData> | null);
   useOverlays.setState({ byWindow: {}, editing: null, selected: null });
   const api = await whenDockReady();

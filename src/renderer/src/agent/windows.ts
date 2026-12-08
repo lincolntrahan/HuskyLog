@@ -7,11 +7,12 @@ import { localToMaster, useSync } from '../data/sync';
 import { timeDomain, useTimeline } from '../data/timeline';
 import { stepReview } from '../data/step';
 import { useMedia } from '../data/media';
+import { useNotes } from '../data/notes';
 import { useSession, sessionName } from '../data/workspace';
 import { addWindow, popoutUrl, WINDOW_TYPES } from '../tabs/ReviewTab';
 import { BUILTIN_PRESETS, cfgFromPreset, DEFAULT_GRAPH, nextColor, parsePreset, presetFromCfg, type GraphCfg, type GraphPreset, type SeriesCfg } from '../windows/graph/model';
 import { namedUsedBy } from '../windows/graph/GraphParts';
-import { convertWidget, DEFAULT_STYLE, newAdi, newReadout, newSticks, useOverlays, type OverlayItem, type ReadoutLine } from '../overlay/model';
+import { convertWidget, DEFAULT_STYLE, newAdi, newMarkerWidget, newReadout, newSticks, useOverlays, type OverlayItem, type ReadoutLine } from '../overlay/model';
 import { allPresets, deletePreset as deleteReadoutPreset, presetLines, savePreset as saveReadoutPreset } from '../overlay/presets';
 import { exportSource, sourceAspect } from '../export/registry';
 import { renderComposite } from '../export/exporter';
@@ -67,7 +68,52 @@ const overlayView = (o: OverlayItem) => ({
   ...(o.stream ? { stream: o.stream } : {}),
   ...(o.kind === 'adi' ? { hud: o.hud, tapes: o.tapes, facing: o.facing ?? 'forward' } : {}),
   ...(o.kind === 'sticks' ? { stickMode: o.stickMode, aux: o.aux, values: o.values, flipElevator: !!o.flipElevator } : {}),
+  ...(o.kind === 'marker' ? { within: o.within } : {}),
 });
+
+// ---------------------------------------------------------------- notes on the flight
+const markView = (m: { id: string; name: string; t: number }) => ({ id: m.id, name: m.name, t: rt(m.t) });
+
+export async function flightSummary(a: Args) {
+  const op = str(a, 'op') ?? 'get';
+  const notes = useNotes.getState();
+  if (op === 'set' || op === 'append') {
+    const text = a['text'];
+    if (typeof text !== 'string') throw new AgentError('Missing text.');
+    notes.setSummary(op === 'set' || !notes.summary.trim() ? text : `${notes.summary.trimEnd()}\n\n${text}`);
+  } else if (op !== 'get') throw new AgentError('op is get, set or append.');
+  return ok({ summary: useNotes.getState().summary });
+}
+
+export async function timelineMarkers(a: Args) {
+  const op = str(a, 'op') ?? 'list';
+  const items = (Array.isArray(a['markers']) ? a['markers'] : []) as Record<string, unknown>[];
+  const ids = (Array.isArray(a['ids']) ? a['ids'] : []) as string[];
+  const known = (id: unknown) => {
+    const m = useNotes.getState().marks.find((x) => x.id === id);
+    if (!m) throw new AgentError(`No marker "${String(id ?? '')}". Markers: ${useNotes.getState().marks.map((x) => `${x.id} (${x.name})`).join(', ') || 'none'}.`);
+    return m;
+  };
+  // Every time and id is checked before anything changes.
+  const ctx = timeContext();
+  const time = (v: unknown) => (v === undefined ? undefined : timeOf(v, ctx));
+  let changed: string[] = [];
+  if (op === 'add') {
+    if (!items.length) throw new AgentError('Give markers: [{name, time}].');
+    const add = items.map((s) => ({ name: str(s, 'name'), t: time(s['time']) ?? useTimeline.getState().t }));
+    changed = add.map((m) => useNotes.getState().addMark(m.t, m.name));
+  } else if (op === 'update') {
+    if (!items.length) throw new AgentError('Give markers: [{id, name, time}].');
+    const upd = items.map((s) => ({ id: known(s['id']).id, name: s['name'], t: time(s['time']) }));
+    for (const u of upd) useNotes.getState().patchMark(u.id, { ...(typeof u.name === 'string' ? { name: u.name } : {}), ...(u.t !== undefined ? { t: u.t } : {}) });
+    changed = upd.map((u) => u.id);
+  } else if (op === 'remove') {
+    if (!ids.length) throw new AgentError('Give ids: the markers to remove.');
+    ids.map(known);
+    for (const id of ids) useNotes.getState().removeMark(id);
+  } else if (op !== 'list') throw new AgentError('op is list, add, update or remove.');
+  return ok({ markers: useNotes.getState().marks.map(markView), ...(changed.length ? { changed } : {}) });
+}
 
 // ---------------------------------------------------------------- session
 export async function session(a: Args) {
@@ -104,6 +150,8 @@ export async function session(a: Args) {
     timeline: { playhead: rt(tl.t), playing: tl.playing, speed: tl.speed, selection: tl.range?.map(rt) ?? null, crop: tl.crop?.map(rt) ?? null, domain: timeDomain().map(rt) },
     sync: { events: sync.events.map((e) => e.name), trim: sync.trim?.map(rt) ?? null },
     named_expressions: Object.keys(useExpressions.getState().named),
+    flight_summary_chars: useNotes.getState().summary.length,
+    timeline_markers: useNotes.getState().marks.map(markView),
     windows,
     export_plan: { views: plan.views.map((v) => v.id), format: plan.format, range: plan.range?.map(rt) ?? null },
     jobs: runningJobs(),
@@ -353,8 +401,8 @@ export async function graphPresets(a: Args) {
 // ---------------------------------------------------------------- overlays
 function normOverlay(spec: Record<string, unknown>, base: OverlayItem | null, video: boolean): OverlayItem {
   const kind = (spec['kind'] as OverlayItem['kind'] | undefined) ?? base?.kind ?? 'readout';
-  if (!['readout', 'adi', 'sticks'].includes(kind)) throw new AgentError('kind is readout, adi or sticks.');
-  let it: OverlayItem = base ? convertWidget(base, kind) : kind === 'adi' ? newAdi() : kind === 'sticks' ? newSticks() : { ...newReadout(), lines: [] };
+  if (!['readout', 'adi', 'sticks', 'marker'].includes(kind)) throw new AgentError('kind is readout, adi, sticks or marker.');
+  let it: OverlayItem = base ? convertWidget(base, kind) : kind === 'adi' ? newAdi() : kind === 'sticks' ? newSticks() : kind === 'marker' ? newMarkerWidget() : { ...newReadout(), lines: [] };
   if (video && !base) it.space = 'picture';
   const rect = spec['rect'] as Partial<OverlayItem['rect']> | undefined;
   if (rect) {
@@ -376,6 +424,7 @@ function normOverlay(spec: Record<string, unknown>, base: OverlayItem | null, vi
   for (const k of ['hud', 'tapes', 'aux', 'values', 'flipElevator'] as const) if (typeof spec[k] === 'boolean') (it as unknown as Record<string, unknown>)[k] = spec[k];
   if (spec['facing'] === 'forward' || spec['facing'] === 'backward') it.facing = spec['facing'];
   if (spec['stickMode'] === 1 || spec['stickMode'] === 2) it.stickMode = spec['stickMode'];
+  if (typeof spec['within'] === 'number' && spec['within'] >= 0) it.within = spec['within'];
   it = { ...it };
   return it;
 }
